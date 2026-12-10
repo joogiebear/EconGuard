@@ -62,6 +62,7 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+        reportPayments();
         pruneLedger();
         setupMetrics();
         getLogger().info("EconGuard enabled. Economy audit + anti-abuse core is active.");
@@ -100,6 +101,36 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
                 messages.send(player, "alerts.join-pending", "count", String.valueOf(pending));
             }
         }, 40L);
+    }
+
+    // Each reporter class names its plugin's types, so it is only touched when that plugin is there.
+    private void reportPayments() {
+        if (payEvent("Essentials", "EssentialsX", "net.essentialsx.api.v2.events.TransactionEvent", "essentials-pay")) {
+            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
+                    service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
+        }
+        if (payEvent("EcoBits", "EcoBits", "com.willfp.ecobits.events.CurrencyGainEvent", "ecobits-pay")) {
+            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EcoBitsPayReporter(
+                    service, () -> getConfig().getBoolean("integrations.ecobits-pay", true)), this);
+        }
+    }
+
+    // Bukkit only logs an error for a listener whose event class is missing, so look before registering.
+    private boolean payEvent(String pluginName, String shown, String eventClass, String setting) {
+        var other = getServer().getPluginManager().getPlugin(pluginName);
+        if (other == null) {
+            return false;
+        }
+        try {
+            Class.forName(eventClass, false, other.getClass().getClassLoader());
+        } catch (ClassNotFoundException | LinkageError old) {
+            getLogger().warning("This " + shown + " version has no " + eventClass.substring(eventClass.lastIndexOf('.') + 1)
+                    + "; its pay transfers are not reported.");
+            return false;
+        }
+        getLogger().info(shown + " detected: pay transfers are reported to the ledger"
+                + (getConfig().getBoolean("integrations." + setting, true) ? "." : " once integrations." + setting + " is true."));
+        return true;
     }
 
     private void pruneLedger() {
