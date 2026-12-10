@@ -2,6 +2,7 @@ package com.mystipixel.econguard.data;
 
 import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.MoneyEvent;
+import com.mystipixel.econguard.api.Sources;
 import com.mystipixel.royalcommon.storage.Lease;
 import com.mystipixel.royalcommon.storage.SchemaVersion;
 import com.mystipixel.royalcommon.storage.ServerId;
@@ -89,6 +90,7 @@ public final class Ledger {
     private String serverId;
     // epoch second the last prune pass covered from; 0 until the first (full) pass
     private volatile long prunedSince;
+    private final java.util.Set<String> skippedFlagged = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public Ledger(JavaPlugin plugin) {
         this.plugin = plugin;
@@ -312,7 +314,16 @@ public final class Ledger {
 
     /** Enqueues an audit row. Thread-safe and non-blocking; the row is persisted by the next flush. */
     public void record(MoneyEvent event) {
+        if (!Double.isFinite(event.amount())) {
+            plugin.getLogger().warning("Ignored a ledger row for " + event.player() + " with amount "
+                    + event.amount() + " from " + event.source() + "/" + event.action() + ".");
+            return;
+        }
         writeQueue.add(new Queued(event, Instant.now().getEpochSecond(), 0));
+    }
+
+    /** A ledger row with the epoch second it was recorded. */
+    public record Row(MoneyEvent event, long time) {
     }
 
     /**
@@ -343,9 +354,10 @@ public final class Ledger {
         }
     }
 
-    private void flushQueued() {
+    // false when the database could not be reached, so close() stops instead of waiting out every retry
+    private boolean flushQueued() {
         if (dataSource == null) {
-            return;
+            return false;
         }
         List<Queued> batch = new ArrayList<>();
         Queued queued;
@@ -353,7 +365,7 @@ public final class Ledger {
             batch.add(queued);
         }
         if (batch.isEmpty()) {
-            return;
+            return true;
         }
         try (Connection connection = dataSource.getConnection()) {
             boolean previousAutoCommit = connection.getAutoCommit();
@@ -367,13 +379,75 @@ public final class Ledger {
                 connection.commit();
             } catch (SQLException exception) {
                 connection.rollback();
-                requeue(batch, "Could not flush " + batch.size() + " ledger rows: " + exception.getMessage());
+                if (!isDataError(exception)) {
+                    // a lock wait, deadlock or busy database: the whole batch goes out with a later flush
+                    requeue(batch, "Could not flush " + batch.size() + " ledger rows: " + exception.getMessage());
+                } else {
+                    // one bad row fails the whole batch; write them one by one so only that row is retried
+                    connection.setAutoCommit(true);
+                    List<Queued> failed = insertOneByOne(connection, batch);
+                    if (!failed.isEmpty()) {
+                        requeue(failed, "Could not save " + failed.size() + " of " + batch.size()
+                                + " ledger rows: " + exception.getMessage());
+                    }
+                }
             } finally {
                 connection.setAutoCommit(previousAutoCommit);
             }
         } catch (SQLException exception) {
             requeue(batch, "Ledger flush connection error: " + exception.getMessage());
+            return false;
         }
+        return true;
+    }
+
+    // A value the database refuses (too long, bad number, constraint), as opposed to a lock or a lost connection.
+    static boolean isDataError(SQLException exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql) {
+                for (SQLException next = sql; next != null; next = next.getNextException()) {
+                    String state = next.getSQLState();
+                    if (state != null && (state.startsWith("22") || state.startsWith("23"))) {
+                        return true;
+                    }
+                    int code = next.getErrorCode();
+                    // MySQL: data too long, bad value, null in NOT NULL, out of range, bad date
+                    if (code == 1406 || code == 1366 || code == 1048 || code == 1264 || code == 1292) {
+                        return true;
+                    }
+                    // SQLite: SQLITE_CONSTRAINT and SQLITE_MISMATCH (SQLState is not set by the driver)
+                    if (state == null && (code == 19 || code == 20)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    // The rows that were not saved: ones the database refused, and the rest once anything else goes wrong.
+    private List<Queued> insertOneByOne(Connection connection, List<Queued> batch) {
+        List<Queued> failed = new ArrayList<>();
+        int next = 0;
+        try (PreparedStatement statement = connection.prepareStatement(INSERT_SQL)) {
+            while (next < batch.size()) {
+                Queued row = batch.get(next);
+                try {
+                    bindInsert(statement, row.event(), row.time());
+                    statement.executeUpdate();
+                } catch (SQLException rowFailed) {
+                    if (!isDataError(rowFailed)) {
+                        break;
+                    }
+                    failed.add(row);
+                }
+                next++;
+            }
+        } catch (SQLException exception) {
+            // prepare or close failed; rows already inserted stay inserted
+        }
+        failed.addAll(batch.subList(next, batch.size()));
+        return failed;
     }
 
     // e.g. a lock wait while another server sharing the database prunes: the rows go out with a later flush
@@ -391,38 +465,55 @@ public final class Ledger {
 
     private void bindInsert(PreparedStatement statement, MoneyEvent event, long createdAt) throws SQLException {
         statement.setString(1, event.player().toString());
-        statement.setString(2, event.playerName());
-        statement.setString(3, event.source());
-        statement.setString(4, event.action());
+        statement.setString(2, fit(event.playerName(), 32));
+        statement.setString(3, fit(event.source() == null || event.source().isBlank() ? Sources.OTHER : event.source(), 32));
+        statement.setString(4, fit(event.action() == null || event.action().isBlank() ? "transaction" : event.action(), 64));
         statement.setDouble(5, event.amount());
         statement.setInt(6, event.incoming() ? 1 : 0);
         statement.setString(7, event.counterparty() == null ? null : event.counterparty().toString());
-        statement.setString(8, event.counterpartyName());
-        statement.setString(9, event.item());
-        if (Double.isNaN(event.balanceAfter())) {
+        statement.setString(8, fit(event.counterpartyName(), 32));
+        statement.setString(9, fit(event.item(), 255));
+        if (!Double.isFinite(event.balanceAfter())) {
             statement.setNull(10, java.sql.Types.DOUBLE);
         } else {
             statement.setDouble(10, event.balanceAfter());
         }
-        statement.setString(11, event.note());
+        statement.setString(11, fit(event.note(), 1024));
         statement.setLong(12, createdAt);
     }
 
+    // the MySQL column sizes; a longer value from a third-party caller would fail its insert
+    private static String fit(String value, int max) {
+        if (value == null || value.length() <= max) {
+            return value;
+        }
+        int end = max;
+        if (Character.isHighSurrogate(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(0, end);
+    }
+
     public List<MoneyEvent> recent(UUID uuid, int limit) {
+        return recentRows(uuid, limit).stream().map(Row::event).toList();
+    }
+
+    /** {@link #recent} with the time of each row. */
+    public List<Row> recentRows(UUID uuid, int limit) {
         flushBeforeRead(); // ensure just-enqueued rows are visible to history queries
         String sql = """
                 SELECT uuid, username, source, action, amount, incoming, counterparty, counterparty_name,
-                       item, balance_after, note
+                       item, balance_after, note, created_at
                 FROM ledger WHERE uuid = ? ORDER BY created_at DESC, id DESC LIMIT ?
                 """;
-        List<MoneyEvent> events = new ArrayList<>();
+        List<Row> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, uuid.toString());
             statement.setInt(2, Math.max(1, limit));
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    events.add(readEvent(rs));
+                    events.add(new Row(readEvent(rs), rs.getLong("created_at")));
                 }
             }
         } catch (SQLException exception) {
@@ -451,15 +542,20 @@ public final class Ledger {
 
     /** The most recent ledger rows between two specific players, in either direction, newest first. */
     public List<MoneyEvent> pairRecent(UUID a, UUID b, int limit) {
+        return pairRecentRows(a, b, limit).stream().map(Row::event).toList();
+    }
+
+    /** {@link #pairRecent} with the time of each row. */
+    public List<Row> pairRecentRows(UUID a, UUID b, int limit) {
         flushBeforeRead();
         String sql = """
                 SELECT uuid, username, source, action, amount, incoming, counterparty, counterparty_name,
-                       item, balance_after, note
+                       item, balance_after, note, created_at
                 FROM ledger
                 WHERE (uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?)
                 ORDER BY created_at DESC, id DESC LIMIT ?
                 """;
-        List<MoneyEvent> events = new ArrayList<>();
+        List<Row> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setString(1, a.toString());
@@ -469,7 +565,7 @@ public final class Ledger {
             statement.setInt(5, Math.max(1, limit));
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    events.add(readEvent(rs));
+                    events.add(new Row(readEvent(rs), rs.getLong("created_at")));
                 }
             }
         } catch (SQLException exception) {
@@ -751,7 +847,17 @@ public final class Ledger {
         }
         int removed = 0;
         try {
-            for (String player : players) {
+            // players skipped while flagged are checked again on every pass, since a later pass only
+            // looks at players with new rows
+            java.util.Set<String> toCheck = new java.util.LinkedHashSet<>(players);
+            toCheck.addAll(skippedFlagged);
+            for (String player : toCheck) {
+                // a flagged player's history is the evidence staff review; it stays until the flag is cleared
+                if (isFlaggedFast(UUID.fromString(player))) {
+                    skippedFlagged.add(player);
+                    continue;
+                }
+                skippedFlagged.remove(player);
                 removed += prunePlayer(player, maxPerPlayer);
             }
         } catch (SQLException exception) {
@@ -824,7 +930,13 @@ public final class Ledger {
     }
 
     private void closeLocked() {
-        flushQueued();
+        // one flush takes at most FLUSH_BATCH_CAP rows; a row that keeps failing gives up after FLUSH_ATTEMPTS.
+        // Stops when the database cannot be reached, rather than waiting out the connection timeout each pass.
+        for (int pass = 0; !writeQueue.isEmpty() && pass < 1000; pass++) {
+            if (!flushQueued()) {
+                break;
+            }
+        }
         if (dataSource == null) {
             return;
         }

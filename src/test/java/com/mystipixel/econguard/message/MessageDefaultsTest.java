@@ -98,6 +98,8 @@ class MessageDefaultsTest {
         assertEquals("&c• &eSteve &8[velocity] &7New account gained $5.00 within 30m &8(4m ago)",
                 messages.get("flags.line", "player", "Steve", "type", "velocity",
                         "reason", "New account gained $5.00 within 30m", "minutes", "4"));
+        assertEquals("&812/10 13:05 ", messages.get("history.time", "time", "12/10 13:05"));
+        assertEquals("&812/10 13:05 ", messages.get("pair.time", "time", "12/10 13:05"));
         assertEquals("&7&a+$5.00 &8| &fbank/deposit &8(Alex) &8[stone]",
                 messages.get("history.line", "direction", messages.get("history.incoming"), "amount", "$5.00",
                         "source", "bank", "action", "deposit",

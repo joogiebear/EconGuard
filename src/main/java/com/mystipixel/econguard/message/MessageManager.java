@@ -64,6 +64,17 @@ public final class MessageManager {
         }
     }
 
+    /**
+     * Like {@link #send}, with {@code prefix} put in front. A separate key, so a messages.yml written
+     * before the prefix existed still gets it from the jar's defaults.
+     */
+    public void sendPrefixed(CommandSender target, String prefix, String key, String... replacements) {
+        String raw = get(key, replacements);
+        if (!raw.isBlank()) {
+            target.sendMessage(Text.color(prefix + raw));
+        }
+    }
+
     public void sendList(CommandSender target, String key, String... replacements) {
         for (String line : list(key, replacements)) {
             target.sendMessage(Text.color(line));
