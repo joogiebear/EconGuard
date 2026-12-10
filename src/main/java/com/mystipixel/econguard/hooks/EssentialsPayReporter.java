@@ -2,7 +2,6 @@ package com.mystipixel.econguard.hooks;
 
 import com.mystipixel.econguard.api.EconGuardAPI;
 import com.mystipixel.econguard.api.MoneyEvent;
-import com.mystipixel.econguard.api.Sources;
 import net.ess3.api.IUser;
 import net.essentialsx.api.v2.events.TransactionEvent;
 import org.bukkit.entity.Player;
@@ -11,8 +10,6 @@ import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 
 import java.math.BigDecimal;
-import java.util.List;
-import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -42,21 +39,9 @@ public final class EssentialsPayReporter implements Listener {
         if (payer == null || target == null || amount == null) {
             return;
         }
-        for (MoneyEvent row : transfer(payer.getUniqueId(), payer.getName(), target.getUUID(), target.getName(),
+        for (MoneyEvent row : PayRows.transfer(payer.getUniqueId(), payer.getName(), target.getUUID(), target.getName(),
                 amount.doubleValue())) {
             ledger.record(row);
         }
-    }
-
-    /** The two ledger rows of one payment: money leaving the payer, then reaching the receiver. */
-    static List<MoneyEvent> transfer(UUID payer, String payerName, UUID receiver, String receiverName, double amount) {
-        if (payer == null || receiver == null || payer.equals(receiver) || !(amount > 0) || Double.isInfinite(amount)) {
-            return List.of();
-        }
-        return List.of(
-                MoneyEvent.builder(payer, payerName).source(Sources.PAY).action("pay").amount(amount)
-                        .incoming(false).counterparty(receiver, receiverName).build(),
-                MoneyEvent.builder(receiver, receiverName).source(Sources.PAY).action("pay").amount(amount)
-                        .incoming(true).counterparty(payer, payerName).build());
     }
 }

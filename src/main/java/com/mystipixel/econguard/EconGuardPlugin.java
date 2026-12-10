@@ -62,7 +62,7 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(this, this);
-        reportEssentialsPay();
+        reportPayments();
         pruneLedger();
         setupMetrics();
         getLogger().info("EconGuard enabled. Economy audit + anti-abuse core is active.");
@@ -103,23 +103,34 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
         }, 40L);
     }
 
-    // The reporter class names Essentials types, so it is only touched when Essentials is there.
-    private void reportEssentialsPay() {
-        var essentials = getServer().getPluginManager().getPlugin("Essentials");
-        if (essentials == null) {
-            return;
+    // Each reporter class names its plugin's types, so it is only touched when that plugin is there.
+    private void reportPayments() {
+        if (payEvent("Essentials", "EssentialsX", "net.essentialsx.api.v2.events.TransactionEvent", "essentials-pay")) {
+            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
+                    service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
         }
-        // Bukkit only logs an error for a listener whose event class is missing, so look before registering.
+        if (payEvent("EcoBits", "EcoBits", "com.willfp.ecobits.events.CurrencyGainEvent", "ecobits-pay")) {
+            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EcoBitsPayReporter(
+                    service, () -> getConfig().getBoolean("integrations.ecobits-pay", true)), this);
+        }
+    }
+
+    // Bukkit only logs an error for a listener whose event class is missing, so look before registering.
+    private boolean payEvent(String pluginName, String shown, String eventClass, String setting) {
+        var other = getServer().getPluginManager().getPlugin(pluginName);
+        if (other == null) {
+            return false;
+        }
         try {
-            Class.forName("net.essentialsx.api.v2.events.TransactionEvent", false, essentials.getClass().getClassLoader());
+            Class.forName(eventClass, false, other.getClass().getClassLoader());
         } catch (ClassNotFoundException | LinkageError old) {
-            getLogger().warning("This EssentialsX version has no transaction event; /pay transfers are not reported.");
-            return;
+            getLogger().warning("This " + shown + " version has no " + eventClass.substring(eventClass.lastIndexOf('.') + 1)
+                    + "; its pay transfers are not reported.");
+            return false;
         }
-        getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
-                service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
-        getLogger().info("EssentialsX detected: /pay transfers are reported to the ledger"
-                + (getConfig().getBoolean("integrations.essentials-pay", true) ? "." : " once integrations.essentials-pay is true."));
+        getLogger().info(shown + " detected: pay transfers are reported to the ledger"
+                + (getConfig().getBoolean("integrations." + setting, true) ? "." : " once integrations." + setting + " is true."));
+        return true;
     }
 
     private void pruneLedger() {

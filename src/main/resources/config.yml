@@ -14,6 +14,9 @@ discord-webhook: ""
 integrations:
   # EssentialsX /pay: record both sides of every player-to-player payment. Ignored without EssentialsX.
   essentials-pay: true
+  # EcoBits pay commands (/ecobits pay, /<currency> pay, /pay), for the currency EcoBits gives to Vault.
+  # Ignored without EcoBits.
+  ecobits-pay: true
 
 # Storage backend: SQLITE (default) or MYSQL. Several servers may share one MySQL database: they then share
 # one ledger and one set of flags (see "Several servers, one ledger" in the README).
