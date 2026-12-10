@@ -103,12 +103,16 @@ public final class EconGuardService implements EconGuardAPI {
             }
             return;
         }
-        for (MoneyEvent coins : coinRows(trade)) {
-            record(coins);
-        }
         boolean valuing = valuing();
         ItemWorth firstWorth = valuing ? prices.worth(trade.firstGave()) : null;
         ItemWorth secondWorth = valuing ? prices.worth(trade.secondGave()) : null;
+        for (MoneyEvent coins : coinRows(trade)) {
+            // the ledger keeps the coins that moved; the checks see them less the worth of what was sold
+            boolean first = coins.player().equals(trade.first());
+            recordCoins(coins, valuing && coins.incoming()
+                    ? TradeMath.coinGain(coins.amount(), first ? firstWorth : secondWorth, first ? secondWorth : firstWorth)
+                    : coins.amount());
+        }
         boolean counting = valuing && plugin.getConfig().getBoolean("detection.item-transfers.count-as-money", true);
         double firstGain = valuing
                 ? TradeMath.itemGain(trade.firstPaid(), trade.secondPaid(), firstWorth, secondWorth) : 0;
@@ -135,6 +139,35 @@ public final class EconGuardService implements EconGuardAPI {
         if (trade.firstGave().isEmpty()) {
             unpriced(trade.first(), trade.firstName(), trade.secondName(), secondWorth, trade.source(),
                     trade.firstPaid() - trade.secondPaid());
+        }
+    }
+
+    // main thread: writes the row as it is and runs the checks on the amount that counts as a gain
+    private void recordCoins(MoneyEvent coins, double gain) {
+        try {
+            ledger.record(coins);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a money event for "
+                    + coins.player() + ": " + throwable.getMessage());
+            return;
+        }
+        if (gain == coins.amount()) {
+            analyze(coins);
+        } else if (gain > 0) {
+            analyze(MoneyEvent.builder(coins.player(), coins.playerName()).source(coins.source())
+                    .action(coins.action()).amount(gain).incoming(coins.incoming())
+                    .counterparty(coins.counterparty(), coins.counterpartyName()).build());
+        }
+        // The sale looks fair, but the items may have been the buyer's to begin with (dropped to an alt
+        // and bought back), so a new account paid this much is still shown to staff.
+        double alertAt = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);
+        if (gain < coins.amount() && alertAt > 0 && coins.amount() >= alertAt && gain < alertAt) {
+            try {
+                monitor.youngSale(coins, coins.amount() - gain);
+            } catch (Throwable throwable) {
+                plugin.getLogger().warning("EconGuard failed to check a sale by " + coins.player() + ": "
+                        + throwable.getMessage());
+            }
         }
     }
 

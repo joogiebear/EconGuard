@@ -221,7 +221,11 @@ enchanted, renamed or damaged gear, filled shulkers and custom items nobody list
 adds nothing to the value, a player who paid with unpriced items is not counted as ahead, and a young
 account that is handed several unpriced stacks without giving items back raises an alert for staff
 (with what it paid) rather than a flag.
-The value used is saved with the row, so later price changes don't rewrite history. Switches are under
+Coins are weighed the same way: a player who sells a 1M item for 1M
+gained nothing, while one who sells a 1 coin item for a billion is checked for nearly the whole
+billion. A new account that is paid at least `young-incoming-transfer` in a sale that looks fair still
+raises a staff alert, because the items may have been the buyer's to begin with. The value used is saved
+with the row, so later price changes don't rewrite history. Switches are under
 `detection.item-transfers`.
 
 Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
