@@ -1,3 +1,21 @@
+## 2026.50.0 - 2026-12-10
+
+### Features
+- report EcoBits pay transfers to the ledger (`a15a626`)
+- report EssentialsX /pay transfers to the ledger (`f3658a8`)
+- let several servers share one MySQL ledger and flag list (`5df353d`)
+
+### Fixes
+- look up a namespaced pay command under its own plugin (`813f8e1`)
+- warn instead of registering the /pay reporter on an EssentialsX without the transaction event (`b765379`)
+- keep ledger rows a bad row used to drop, and stop flagging offline veterans as young (#17) (`0fff063`)
+- prune the ledger per player and once a day instead of with a whole-table window at startup (`049987c`)
+- skip a ledger flush while the previous one is still running (`c3a5586`)
+- bound cross-server checks, prune in batches and retry failed flushes (`6fe909c`)
+
+### Documentation
+- say each server needs its own database for now (`837d641`)
+
 ## 2026.41.0 - 2026-10-10
 
 ### Fixes
