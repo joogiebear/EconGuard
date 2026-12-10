@@ -45,7 +45,7 @@ public final class EcoBitsPayReporter implements Listener {
             return;
         }
         List<String> words = words(event.getMessage());
-        if (!isPay(words) || ownedByAnotherPlugin(words.get(0))) {
+        if (!isPay(words) || ownedByAnotherPlugin(label(event.getMessage()))) {
             return;
         }
         Player payer = event.getPlayer();
@@ -89,6 +89,16 @@ public final class EcoBitsPayReporter implements Listener {
         String[] parts = line.toLowerCase(java.util.Locale.ROOT).split("\\s+");
         parts[0] = parts[0].substring(parts[0].indexOf(':') + 1);
         return Arrays.asList(parts);
+    }
+
+    /** The command as typed, namespace kept ("ecobits:pay"), so the lookup finds that plugin's command. */
+    static String label(String message) {
+        String line = message == null ? "" : message.trim();
+        if (line.startsWith("/")) {
+            line = line.substring(1);
+        }
+        int end = line.indexOf(' ');
+        return (end < 0 ? line : line.substring(0, end)).toLowerCase(java.util.Locale.ROOT);
     }
 
     /** The pay shortcut itself, or the pay subcommand of a currency command. */

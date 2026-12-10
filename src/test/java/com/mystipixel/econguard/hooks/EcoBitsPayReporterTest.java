@@ -21,6 +21,8 @@ class EcoBitsPayReporterTest {
         assertFalse(EcoBitsPayReporter.isPay(EcoBitsPayReporter.words("/sbcoins give Alex 5")));
         assertFalse(EcoBitsPayReporter.isPay(EcoBitsPayReporter.words("/pay")));
         assertFalse(EcoBitsPayReporter.isPay(EcoBitsPayReporter.words("")));
+        assertEquals("ecobits:pay", EcoBitsPayReporter.label("/EcoBits:pay Alex 5"));
+        assertEquals("pay", EcoBitsPayReporter.label("/pay"));
     }
 
     @Test
