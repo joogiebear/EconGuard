@@ -105,18 +105,21 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
 
     // The reporter class names Essentials types, so it is only touched when Essentials is there.
     private void reportEssentialsPay() {
-        if (getServer().getPluginManager().getPlugin("Essentials") == null) {
+        var essentials = getServer().getPluginManager().getPlugin("Essentials");
+        if (essentials == null) {
             return;
         }
+        // Bukkit only logs an error for a listener whose event class is missing, so look before registering.
         try {
-            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
-                    service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
-            getLogger().info("EssentialsX detected: /pay transfers are reported to the ledger"
-                    + (getConfig().getBoolean("integrations.essentials-pay", true) ? "." : " once integrations.essentials-pay is true."));
-        } catch (RuntimeException | LinkageError e) {
-            getLogger().warning("This EssentialsX version has no transaction event; /pay transfers are not reported ("
-                    + e + ").");
+            Class.forName("net.essentialsx.api.v2.events.TransactionEvent", false, essentials.getClass().getClassLoader());
+        } catch (ClassNotFoundException | LinkageError old) {
+            getLogger().warning("This EssentialsX version has no transaction event; /pay transfers are not reported.");
+            return;
         }
+        getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
+                service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
+        getLogger().info("EssentialsX detected: /pay transfers are reported to the ledger"
+                + (getConfig().getBoolean("integrations.essentials-pay", true) ? "." : " once integrations.essentials-pay is true."));
     }
 
     private void pruneLedger() {
