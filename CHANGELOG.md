@@ -1,3 +1,11 @@
+## 2026.50.1 - 2026-12-10
+
+### Features
+- record item transfers in the ledger and show them in history and pair (`151d51d`)
+
+### Fixes
+- pair history filters money rows in SQL; note the shared ledger upgrade rule (`ab416cf`)
+
 ## 2026.50.0 - 2026-12-10
 
 ### Features
