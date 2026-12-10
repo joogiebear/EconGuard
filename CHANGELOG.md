@@ -1,3 +1,11 @@
+## 2026.50.2 - 2026-12-10
+
+### Features
+- value traded items and check the side that came out ahead (`d57982d`)
+
+### Fixes
+- price only the plain item by material, alert on unpriced items with what was paid (`c801928`)
+
 ## 2026.50.1 - 2026-12-10
 
 ### Features
