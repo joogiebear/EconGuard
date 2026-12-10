@@ -10,6 +10,11 @@ notify-staff: true
 # Optional Discord webhook for alerts and flags. Leave blank to disable.
 discord-webhook: ""
 
+# Built-in reporters for plugins that move money without telling EconGuard.
+integrations:
+  # EssentialsX /pay: record both sides of every player-to-player payment. Ignored without EssentialsX.
+  essentials-pay: true
+
 # Storage backend: SQLITE (default) or MYSQL. Several servers may share one MySQL database: they then share
 # one ledger and one set of flags (see "Several servers, one ledger" in the README).
 storage:

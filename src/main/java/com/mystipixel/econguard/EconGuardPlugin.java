@@ -62,6 +62,7 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
         }
 
         getServer().getPluginManager().registerEvents(this, this);
+        reportEssentialsPay();
         pruneLedger();
         setupMetrics();
         getLogger().info("EconGuard enabled. Economy audit + anti-abuse core is active.");
@@ -100,6 +101,22 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
                 messages.send(player, "alerts.join-pending", "count", String.valueOf(pending));
             }
         }, 40L);
+    }
+
+    // The reporter class names Essentials types, so it is only touched when Essentials is there.
+    private void reportEssentialsPay() {
+        if (getServer().getPluginManager().getPlugin("Essentials") == null) {
+            return;
+        }
+        try {
+            getServer().getPluginManager().registerEvents(new com.mystipixel.econguard.hooks.EssentialsPayReporter(
+                    service, () -> getConfig().getBoolean("integrations.essentials-pay", true)), this);
+            getLogger().info("EssentialsX detected: /pay transfers are reported to the ledger"
+                    + (getConfig().getBoolean("integrations.essentials-pay", true) ? "." : " once integrations.essentials-pay is true."));
+        } catch (RuntimeException | LinkageError e) {
+            getLogger().warning("This EssentialsX version has no transaction event; /pay transfers are not reported ("
+                    + e + ").");
+        }
     }
 
     private void pruneLedger() {

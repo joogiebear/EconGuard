@@ -65,6 +65,10 @@ limits/cooldowns/tax on player-to-player transfers.
 
 EconGuard has no hard dependencies. If it isn't installed, the reporting plugins simply skip the call.
 
+With **EssentialsX** installed, EconGuard also records every player-to-player `/pay` itself (source `pay`,
+one row for each side), since EssentialsX reports to nobody. Turn it off with
+`integrations.essentials-pay: false`. Console and `/eco` payments are not recorded.
+
 ## Commands & permissions
 
 Base command `/econguard`, aliases **`/eg`**, `/econ`.
