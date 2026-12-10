@@ -77,8 +77,9 @@ alerts:
   # %party% is large-transaction-party below, or empty when there is no other player.
   large-transaction: "&c[EconGuard] &e%player% &7%action% &f%amount% &7via %source%%party%"
   large-transaction-party: " &7(party: &f%counterparty%&7)"
-  # A young account was handed items nobody can price, for nothing in return. An alert only, never a flag.
-  unpriced-items: "&c[EconGuard] &e%player% &7got &f%count% &7unpriced item stack(s) for nothing from &f%counterparty% &7via %source%. &7Review: &f/econguard history %player%"
+  # A young account was handed items nobody can price and gave no items back. %paid% is the coins it
+  # paid for them. An alert only, never a flag.
+  unpriced-items: "&c[EconGuard] &e%player% &7got &f%count% &7unpriced item stack(s) from &f%counterparty% &7via %source%, paying &f%paid%&7. Review: &f/econguard history %player%"
   # Only with detection.item-transfers.count-as-money off: a trade left %player% this far ahead in item value.
   item-gain: "&c[EconGuard] &e%player% &7came out &f%amount% &7ahead in items from &f%counterparty% &7via %source%"
   # %reason% is one of the reasons below.

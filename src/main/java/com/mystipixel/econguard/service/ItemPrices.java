@@ -1,14 +1,8 @@
 package com.mystipixel.econguard.service;
 
 import org.bukkit.Bukkit;
-import org.bukkit.block.BlockState;
 import org.bukkit.configuration.ConfigurationSection;
-import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.meta.BlockStateMeta;
-import org.bukkit.inventory.meta.BundleMeta;
-import org.bukkit.inventory.meta.EnchantmentStorageMeta;
-import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -17,29 +11,24 @@ import java.util.Locale;
 
 /**
  * Prices from the places an owner already keeps them, first answer wins: the {@code item-values} table
- * in EconGuard's config, then RoyalBazaar's current price. Enchanted gear, filled containers and custom
- * items nobody listed have no price here and are never guessed.
+ * in EconGuard's config, then RoyalBazaar's current price. Enchanted, renamed or damaged gear, filled
+ * containers and custom items nobody listed have no price here and are never guessed. Main thread only.
  */
 public final class ItemPrices implements ItemValuer {
 
     private final JavaPlugin plugin;
-    // eco's custom item lookup, when eco is installed
-    private final Method ecoCustomItem;
-    private final Method ecoKey;
+    // eco's custom item lookup, found the first time an item is valued so eco has finished enabling
+    private Method ecoCustomItem;
+    private Method ecoKey;
+    private boolean ecoLooked;
+    // RoyalItems' dressing of a plain item (name and lore), which leaves it the vanilla item
+    private Object royalItems;
+    private Method dress;
+    private boolean royalItemsFailed;
     private boolean bazaarWarned;
 
     public ItemPrices(JavaPlugin plugin) {
         this.plugin = plugin;
-        Method lookup = null;
-        Method key = null;
-        try {
-            lookup = Class.forName("com.willfp.eco.core.items.Items").getMethod("getCustomItem", ItemStack.class);
-            key = Class.forName("com.willfp.eco.core.items.CustomItem").getMethod("getKey");
-        } catch (ReflectiveOperationException | LinkageError noEco) {
-            lookup = null;
-        }
-        this.ecoCustomItem = key == null ? null : lookup;
-        this.ecoKey = key;
     }
 
     @Override
@@ -81,6 +70,16 @@ public final class ItemPrices implements ItemValuer {
     }
 
     private String customId(ItemStack stack) {
+        if (!ecoLooked && Bukkit.getPluginManager().isPluginEnabled("eco")) {
+            ecoLooked = true;
+            try {
+                Method lookup = Class.forName("com.willfp.eco.core.items.Items").getMethod("getCustomItem", ItemStack.class);
+                ecoKey = Class.forName("com.willfp.eco.core.items.CustomItem").getMethod("getKey");
+                ecoCustomItem = lookup;
+            } catch (ReflectiveOperationException | LinkageError noEco) {
+                ecoCustomItem = null;
+            }
+        }
         if (ecoCustomItem == null) {
             return null;
         }
@@ -92,31 +91,36 @@ public final class ItemPrices implements ItemValuer {
         }
     }
 
-    // A stack a material price fits: no enchantments, no custom model, nothing inside it.
-    private static boolean plain(ItemStack stack) {
-        if (!stack.hasItemMeta()) {
+    // A stack a material price fits: exactly the plain item, or exactly RoyalItems' dressing of it. Anything
+    // renamed, enchanted, damaged, trimmed, filled or tagged by another plugin is a different thing.
+    private boolean plain(ItemStack stack) {
+        ItemStack bare = new ItemStack(stack.getType());
+        if (stack.isSimilar(bare)) {
             return true;
         }
-        ItemMeta meta = stack.getItemMeta();
-        if (meta == null) {
-            return true;
+        ItemStack dressed = dressed(bare);
+        return dressed != null && stack.isSimilar(dressed);
+    }
+
+    private ItemStack dressed(ItemStack bare) {
+        if (royalItemsFailed || !Bukkit.getPluginManager().isPluginEnabled("RoyalItems")) {
+            return null;
         }
-        if (meta.hasEnchants() || meta.hasCustomModelData() || meta.hasItemModel()) {
-            return false;
-        }
-        if (meta instanceof EnchantmentStorageMeta book && book.hasStoredEnchants()) {
-            return false;
-        }
-        if (meta instanceof BundleMeta bundle && bundle.hasItems()) {
-            return false;
-        }
-        if (meta instanceof BlockStateMeta holder && holder.hasBlockState()) {
-            BlockState state = holder.getBlockState();
-            if (state instanceof InventoryHolder container && !container.getInventory().isEmpty()) {
-                return false;
+        try {
+            if (royalItems == null) {
+                Class<?> type = Class.forName("com.mystipixel.royalitems.FormattedItemService");
+                RegisteredServiceProvider<?> provider = Bukkit.getServicesManager().getRegistration(type);
+                if (provider == null || provider.getProvider() == null) {
+                    return null; // not registered yet
+                }
+                dress = type.getMethod("formatIfSupported", ItemStack.class);
+                royalItems = provider.getProvider();
             }
+            return dress.invoke(royalItems, bare) instanceof ItemStack out && out.hasItemMeta() ? out : null;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failed) {
+            royalItemsFailed = true;
+            return null;
         }
-        return true;
     }
 
     // RoyalBazaar's mid price for the listing that sells this exact item. It matches the way its own

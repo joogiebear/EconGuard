@@ -68,7 +68,8 @@ public final class EconGuardService implements EconGuardAPI {
         }
         // Same promise as money: reporting never throws back into the caller's finished trade.
         try {
-            ItemWorth worth = valuing() ? prices.worth(transfer.items()) : null;
+            // item data and prices are read on the main thread; off it the transfer is kept without a value
+            ItemWorth worth = valuing() && Bukkit.isPrimaryThread() ? prices.worth(transfer.items()) : null;
             // one direction only says nothing about what came back, so nothing is counted
             writeItems(transfer.from(), transfer.fromName(), transfer.to(), transfer.toName(), transfer.source(),
                     transfer.describe(), worth, transfer.note(), 0);
@@ -126,12 +127,14 @@ public final class EconGuardService implements EconGuardAPI {
         }
         checkGain(toSecond, secondGain, counting);
         checkGain(toFirst, firstGain, counting);
-        // items nobody can price, handed over for nothing
-        if (trade.secondGave().isEmpty() && trade.secondPaid() <= trade.firstPaid()) {
-            unpriced(trade.second(), trade.secondName(), trade.firstName(), firstWorth, trade.source());
+        // items nobody can price, with no items given back; what was paid for them is in the alert
+        if (trade.secondGave().isEmpty()) {
+            unpriced(trade.second(), trade.secondName(), trade.firstName(), firstWorth, trade.source(),
+                    trade.secondPaid() - trade.firstPaid());
         }
-        if (trade.firstGave().isEmpty() && trade.firstPaid() <= trade.secondPaid()) {
-            unpriced(trade.first(), trade.firstName(), trade.secondName(), secondWorth, trade.source());
+        if (trade.firstGave().isEmpty()) {
+            unpriced(trade.first(), trade.firstName(), trade.secondName(), secondWorth, trade.source(),
+                    trade.firstPaid() - trade.secondPaid());
         }
     }
 
@@ -205,10 +208,11 @@ public final class EconGuardService implements EconGuardAPI {
         }
     }
 
-    private void unpriced(UUID receiver, String receiverName, String giverName, ItemWorth given, String source) {
+    private void unpriced(UUID receiver, String receiverName, String giverName, ItemWorth given, String source,
+                          double netPaid) {
         int alertAt = plugin.getConfig().getInt("detection.item-transfers.unvalued-alert", 3);
         if (given != null && alertAt > 0 && given.unvalued() >= alertAt) {
-            monitor.unpricedItems(receiver, receiverName, giverName, given.unvalued(), source);
+            monitor.unpricedItems(receiver, receiverName, giverName, given.unvalued(), source, Math.max(0, netPaid));
         }
     }
 

@@ -217,9 +217,10 @@ items, and checks the player who came out ahead as if they had been paid the dif
 
 **What an item is worth** comes from the `item-values` table in `config.yml` first, then from
 RoyalBazaar's current price when the bazaar lists that exact item. Anything else is *unpriced*:
-enchanted gear, filled shulkers and custom items nobody listed are never guessed at. An unpriced item
+enchanted, renamed or damaged gear, filled shulkers and custom items nobody listed are never guessed at. An unpriced item
 adds nothing to the value, a player who paid with unpriced items is not counted as ahead, and a young
-account that is handed several unpriced stacks for nothing raises an alert for staff rather than a flag.
+account that is handed several unpriced stacks without giving items back raises an alert for staff
+(with what it paid) rather than a flag.
 The value used is saved with the row, so later price changes don't rewrite history. Switches are under
 `detection.item-transfers`.
 

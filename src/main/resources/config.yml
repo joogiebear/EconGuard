@@ -84,15 +84,16 @@ detection:
     alert-value: 0.0
     # Use RoyalBazaar's current price for items it lists, after the item-values table below.
     bazaar-prices: true
-    # A young account receiving this many item stacks that have no price, for nothing in return, raises
-    # an alert (never a flag). 0 = off.
+    # A young account receiving this many item stacks that have no price, without giving any items back,
+    # raises an alert (never a flag) that says what it paid. 0 = off.
     unvalued-alert: 3
 
 # What one of an item is worth, for the item-transfers checks. Asked first, before the bazaar.
 # The key is a material name, or a custom item's id from eco (EcoItems and the like) in quotes.
-# A material price is not used for enchanted gear, filled containers or custom items: those need their
-# own id here, a bazaar listing, or they count as unpriced.
+# A material price is only used for the plain item (RoyalItems' own name and lore still count as plain).
+# Enchanted, renamed or damaged gear, filled containers and custom items need their own id here or a
+# bazaar listing, or they count as unpriced.
 item-values: {}
 #  NETHER_STAR: 250000
-#  SPAWNER: 5000000
+#  ELYTRA: 5000000
 #  "ecoitems:brazen_sword": 12000000
