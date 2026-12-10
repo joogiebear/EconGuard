@@ -18,6 +18,9 @@ final class TradeMath {
     static double coinGain(double netCoins, ItemWorth gave, ItemWorth got) {
         // items taken in return already offset what was given, and count on their own through itemGain
         double sold = Math.max(0, gave.value() - got.value());
+        if (!Double.isFinite(sold)) {
+            return netCoins > 0 ? netCoins : 0; // a nonsense price excuses nothing
+        }
         double gain = netCoins - sold;
         return gain > 0 && Double.isFinite(gain) ? gain : 0;
     }

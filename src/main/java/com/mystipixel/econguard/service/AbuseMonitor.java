@@ -142,6 +142,26 @@ public final class AbuseMonitor {
     }
 
     /**
+     * A young account paid a large sum for items worth about as much. Not flagged, since the sale is fair
+     * on its face, but announced: the items may have come from the buyer in the first place.
+     */
+    public void youngSale(MoneyEvent coins, double itemsWorth) {
+        String symbol = plugin.getConfig().getString("currency-symbol", "$");
+        Runnable alert = () -> {
+            if (isYoung(knownAge(coins.player()))) {
+                alerter.alert(messages.get("alerts.young-sale", "player", safe(coins.playerName()),
+                        "amount", Text.money(coins.amount(), symbol), "worth", Text.money(itemsWorth, symbol),
+                        "counterparty", safe(coins.counterpartyName()), "source", coins.source()));
+            }
+        };
+        if (knownAge(coins.player()) == null) {
+            whenAgeLoaded(coins.player(), alert);
+            return;
+        }
+        alert.run();
+    }
+
+    /**
      * A young account handed several items nobody can price, giving no items back: announced for staff
      * to look at with what it paid, never flagged, since no value is known.
      */

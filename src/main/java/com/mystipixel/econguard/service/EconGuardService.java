@@ -158,6 +158,17 @@ public final class EconGuardService implements EconGuardAPI {
                     .action(coins.action()).amount(gain).incoming(coins.incoming())
                     .counterparty(coins.counterparty(), coins.counterpartyName()).build());
         }
+        // The sale looks fair, but the items may have been the buyer's to begin with (dropped to an alt
+        // and bought back), so a new account paid this much is still shown to staff.
+        double alertAt = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);
+        if (gain < coins.amount() && alertAt > 0 && coins.amount() >= alertAt && gain < alertAt) {
+            try {
+                monitor.youngSale(coins, coins.amount() - gain);
+            } catch (Throwable throwable) {
+                plugin.getLogger().warning("EconGuard failed to check a sale by " + coins.player() + ": "
+                        + throwable.getMessage());
+            }
+        }
     }
 
     private boolean valuing() {

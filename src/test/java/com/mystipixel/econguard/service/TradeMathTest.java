@@ -73,6 +73,11 @@ class TradeMathTest {
     }
 
     @Test
+    void aNonsensePriceExcusesNothing() {
+        assertEquals(1_000_000, TradeMath.coinGain(1_000_000, worth(Double.POSITIVE_INFINITY), NOTHING));
+    }
+
+    @Test
     void coinAndItemGainsAddUpToHowFarAheadThePlayerCameOut() {
         // gave a 0.5M item, got 1M coins and a 1M item: 1.5M ahead
         ItemWorth gave = worth(500_000);
