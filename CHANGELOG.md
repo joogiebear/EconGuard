@@ -1,3 +1,11 @@
+## 2026.50.3 - 2026-12-10
+
+### Features
+- alert staff when a new account is paid a large sum for priced items (`d9a2633`)
+
+### Fixes
+- check the coins of a trade less the worth of the items sold for them (`af00568`)
+
 ## 2026.50.2 - 2026-12-10
 
 ### Features
