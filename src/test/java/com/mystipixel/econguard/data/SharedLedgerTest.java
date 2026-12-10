@@ -213,6 +213,61 @@ class SharedLedgerTest {
     }
 
     @Test
+    void itemRowsAreShownButNeverCountedAsMoney() {
+        Ledger a = sqlite("a");
+        long since = Instant.now().getEpochSecond() - 60;
+        a.record(payment(40, payer));
+        a.record(MoneyEvent.builder(alt, "alt").source("trade").action("items").amount(0).incoming(true)
+                .counterparty(payer, "payer").item("3x DIAMOND").build(), Ledger.ITEMS);
+        a.record(MoneyEvent.builder(alt, "alt").source("trade").action("items").amount(900).incoming(true)
+                .counterparty(payer, "payer").item("1x ELYTRA").build(), Ledger.ITEMS);
+
+        List<Ledger.Row> rows = a.recentRows(alt, 10);
+        assertEquals(3, rows.size());
+        assertEquals(2, rows.stream().filter(Ledger.Row::items).count());
+        assertEquals(2, a.pairRecentRows(alt, payer, 10).stream().filter(Ledger.Row::items).count());
+
+        assertEquals(List.of(40.0), a.recent(alt, 10).stream().map(MoneyEvent::amount).toList());
+        assertEquals(1, a.pairRecent(alt, payer, 10).size());
+        assertEquals(40.0, a.receivedSince(alt, null, since), 0.001);
+        assertEquals(40.0, a.receivedSince(alt, payer, since), 0.001);
+        double[] total = a.pairTotals(alt, payer).get(alt);
+        assertEquals(1.0, total[0], 0.001);
+        assertEquals(40.0, total[1], 0.001);
+    }
+
+    @Test
+    void aLedgerFromBeforeItemTransfersGainsTheKindColumnAndKeepsItsRows() throws Exception {
+        // a version 1 database: the old ledger table and its recorded schema version
+        Ledger old = sqlite("a");
+        old.record(payment(12, payer));
+        old.close();
+        opened.remove(old);
+        Path file = dir.resolve("econguard.db");
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + file); Statement st = c.createStatement()) {
+            st.executeUpdate("ALTER TABLE ledger DROP COLUMN kind");
+            try (ResultSet tables = c.getMetaData().getTables(null, null, "%", null)) {
+                List<String> names = new ArrayList<>();
+                while (tables.next()) {
+                    names.add(tables.getString("TABLE_NAME"));
+                }
+                String versionTable = names.stream().filter(n -> n.toLowerCase().startsWith("econguard_schema")).findFirst()
+                        .orElseThrow(() -> new AssertionError("no schema version table in " + names));
+                assertEquals(1, st.executeUpdate("UPDATE " + versionTable + " SET version = 1"));
+            }
+            Ledger.addKindColumn(c);
+            Ledger.addKindColumn(c); // a second run after a half-finished upgrade changes nothing
+            st.executeUpdate("ALTER TABLE ledger DROP COLUMN kind");
+        }
+
+        Ledger upgraded = sqlite("a");
+        List<Ledger.Row> rows = upgraded.recentRows(alt, 10);
+        assertEquals(1, rows.size());
+        assertFalse(rows.get(0).items(), "rows from before the upgrade are money");
+        assertEquals(12.0, rows.get(0).event().amount(), 0.001);
+    }
+
+    @Test
     void historyRowsCarryTheirTime() {
         Ledger a = sqlite("a");
         long before = Instant.now().getEpochSecond();

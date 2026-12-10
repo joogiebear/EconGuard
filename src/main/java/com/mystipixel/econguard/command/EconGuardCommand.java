@@ -149,6 +149,13 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             String party = event.hasCounterparty()
                     ? messages.get("history.counterparty", "name", event.counterpartyName()) : "";
             String item = event.item() == null ? "" : messages.get("history.item", "item", event.item());
+            if (row.items()) {
+                // items changed hands: there is no money amount to show
+                messages.sendPrefixed(sender, messages.get("history.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
+                        "history.items-line",
+                        "direction", direction, "source", event.source(), "counterparty", party, "item", item);
+                continue;
+            }
             messages.sendPrefixed(sender, messages.get("history.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
                     "history.line",
                     "direction", direction, "amount", Text.money(event.amount(), symbol),
@@ -182,6 +189,12 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             MoneyEvent event = row.event();
             String direction = event.incoming() ? messages.get("pair.incoming") : messages.get("pair.outgoing");
             String item = event.item() == null ? "" : messages.get("pair.item", "item", event.item());
+            if (row.items()) {
+                messages.sendPrefixed(sender, messages.get("pair.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
+                        "pair.items-line",
+                        "direction", direction, "player", event.playerName(), "source", event.source(), "item", item);
+                continue;
+            }
             messages.sendPrefixed(sender, messages.get("pair.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
                     "pair.line",
                     "direction", direction, "player", event.playerName(),

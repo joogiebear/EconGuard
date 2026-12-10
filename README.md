@@ -81,7 +81,8 @@ Base command `/econguard`, aliases **`/eg`**, `/econ`.
 |---|---|
 | `/eg flags` | List accounts flagged for review |
 | `/eg flags clear [player]` | Clear all flags, or one player's |
-| `/eg history <player> [limit]` | That player's unified money history across every source |
+| `/eg history <player> [limit]` | That player's unified money history across every source, with the items they traded |
+| `/eg pair <player> <player> [limit]` | What two players sent each other: money totals, then recent payments and item trades |
 | `/eg stats` | Ledger size, flag count, detection status |
 | `/eg reload` | Reload `config.yml` and `messages.yml` |
 
@@ -191,11 +192,25 @@ EconGuard.get().ifPresent(api -> api.record(
 above is the whole guard — **no soft-depend check, no `isPluginEnabled`, no reflection.** Your plugin
 works with or without it, and the integration is one statement.
 
+**Reporting items that changed hands** (a trade, a gift), one call per direction:
+
+```java
+EconGuard.get().ifPresent(api -> api.record(
+    ItemTransfer.of(giver.getUniqueId(), giver.getName(), taker.getUniqueId(), taker.getName(),
+                    Sources.TRADE, stacks)
+                .description("1x NETHERITE_SWORD \"Doombringer\"")));  // optional; named by type without it
+```
+
+Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
+are not money: they stay out of the totals, out of `getHistory` and out of the abuse checks. A plugin
+that reports by reflection can call `EconGuard.recordItems(...)` instead.
+
 **The interface:**
 
 ```java
 public interface EconGuardAPI {
     void record(MoneyEvent event);
+    void record(ItemTransfer transfer);
     List<Flag> getFlags();
     boolean clearFlag(UUID player);
     void clearFlags();
