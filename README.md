@@ -81,7 +81,8 @@ Base command `/econguard`, aliases **`/eg`**, `/econ`.
 |---|---|
 | `/eg flags` | List accounts flagged for review |
 | `/eg flags clear [player]` | Clear all flags, or one player's |
-| `/eg history <player> [limit]` | That player's unified money history across every source |
+| `/eg history <player> [limit]` | That player's unified money history across every source, with the items they traded |
+| `/eg pair <player> <player> [limit]` | What two players sent each other: money totals, then recent payments and item trades |
 | `/eg stats` | Ledger size, flag count, detection status |
 | `/eg reload` | Reload `config.yml` and `messages.yml` |
 
@@ -191,11 +192,27 @@ EconGuard.get().ifPresent(api -> api.record(
 above is the whole guard — **no soft-depend check, no `isPluginEnabled`, no reflection.** Your plugin
 works with or without it, and the integration is one statement.
 
+**Reporting items that changed hands** (a trade, a gift), one call per direction:
+
+```java
+EconGuard.get().ifPresent(api -> api.record(
+    ItemTransfer.of(giver.getUniqueId(), giver.getName(), taker.getUniqueId(), taker.getName(),
+                    Sources.TRADE, stacks)
+                .description("1x NETHERITE_SWORD \"Doombringer\"")));  // optional; named by type without it
+```
+
+Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
+are not money: they stay out of the totals, out of `getHistory` and out of the abuse checks. A plugin
+that reports by reflection can call `EconGuard.recordItems(...)` instead. `ItemTransfer` needs
+EconGuard 2026.50.1 or newer; a plugin that must also run beside an older EconGuard should look the
+bridge method up by reflection and skip the report when it is missing.
+
 **The interface:**
 
 ```java
 public interface EconGuardAPI {
     void record(MoneyEvent event);
+    void record(ItemTransfer transfer);
     List<Flag> getFlags();
     boolean clearFlag(UUID player);
     void clearFlags();
@@ -228,6 +245,9 @@ MySQL is supported too, for one server or for several.
 Point every server at the same MySQL/MariaDB database and they share one ledger and one set of flags:
 `/econguard history` shows a player's payments from every server.
 
+- **Upgrade every server together when the ledger format changes.** The version that added item
+  transfers moved the ledger to schema 2. Once one server has started on it, a server still on an
+  older EconGuard refuses to start its storage against that database until it is updated too.
 - **Flags reach every server.** Each server re-reads the flags every `refresh-seconds`, so a player
   flagged on one server is refused on the others (with `block-flagged-trades`) within that time, and
   clearing a flag clears it everywhere.

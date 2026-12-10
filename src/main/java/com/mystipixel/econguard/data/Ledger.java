@@ -41,7 +41,11 @@ public final class Ledger {
 
     public enum Type { SQLITE, MYSQL }
 
-    static final int SCHEMA_VERSION = 1;
+    static final int SCHEMA_VERSION = 2;
+
+    /** What a ledger row measures: money that moved, or items that changed hands. */
+    public static final String MONEY = "money";
+    public static final String ITEMS = "items";
     private static final String PRUNE_JOB = "prune";
     // longer than the daily period, so the server that pruned last keeps the job; another takes it over a day
     // after that server stops
@@ -62,11 +66,11 @@ public final class Ledger {
             """;
     private static final String INSERT_SQL = """
             INSERT INTO ledger (uuid, username, source, action, amount, incoming,
-                                counterparty, counterparty_name, item, balance_after, note, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                counterparty, counterparty_name, item, balance_after, note, created_at, kind)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """;
 
-    private record Queued(MoneyEvent event, long time, int attempts) {
+    private record Queued(MoneyEvent event, long time, int attempts, String kind) {
     }
 
     // a batch that failed this many times is dropped, so one bad row can't block the queue forever
@@ -181,9 +185,24 @@ public final class Ledger {
             if (from < 1) {
                 createTables(connection);
             }
+            if (from < 2) {
+                addKindColumn(connection);
+            }
         });
         if (before < SCHEMA_VERSION) {
             plugin.getLogger().info("Database schema migrated from version " + before + " to " + SCHEMA_VERSION + ".");
+        }
+    }
+
+    // Rows written before item transfers existed are all money. Safe to run again after a half-finished upgrade.
+    static void addKindColumn(Connection connection) throws SQLException {
+        try (ResultSet columns = connection.getMetaData().getColumns(connection.getCatalog(), null, "ledger", "kind")) {
+            if (columns.next()) {
+                return;
+            }
+        }
+        try (Statement statement = connection.createStatement()) {
+            statement.executeUpdate("ALTER TABLE ledger ADD COLUMN kind VARCHAR(16) NOT NULL DEFAULT 'money'");
         }
     }
 
@@ -314,16 +333,25 @@ public final class Ledger {
 
     /** Enqueues an audit row. Thread-safe and non-blocking; the row is persisted by the next flush. */
     public void record(MoneyEvent event) {
+        record(event, MONEY);
+    }
+
+    /** {@link #record(MoneyEvent)} for a row of the given kind ({@link #MONEY} or {@link #ITEMS}). */
+    public void record(MoneyEvent event, String kind) {
         if (!Double.isFinite(event.amount())) {
             plugin.getLogger().warning("Ignored a ledger row for " + event.player() + " with amount "
                     + event.amount() + " from " + event.source() + "/" + event.action() + ".");
             return;
         }
-        writeQueue.add(new Queued(event, Instant.now().getEpochSecond(), 0));
+        writeQueue.add(new Queued(event, Instant.now().getEpochSecond(), 0, ITEMS.equals(kind) ? ITEMS : MONEY));
     }
 
-    /** A ledger row with the epoch second it was recorded. */
-    public record Row(MoneyEvent event, long time) {
+    /** A ledger row with the epoch second it was recorded and what it measures. */
+    public record Row(MoneyEvent event, long time, String kind) {
+        /** Items changing hands, where {@code amount} is their estimated value (0 when unknown), not money. */
+        public boolean items() {
+            return ITEMS.equals(kind);
+        }
     }
 
     /**
@@ -372,7 +400,7 @@ public final class Ledger {
             connection.setAutoCommit(false);
             try (PreparedStatement statement = connection.prepareStatement(INSERT_SQL)) {
                 for (Queued row : batch) {
-                    bindInsert(statement, row.event(), row.time());
+                    bindInsert(statement, row.event(), row.time(), row.kind());
                     statement.addBatch();
                 }
                 statement.executeBatch();
@@ -433,7 +461,7 @@ public final class Ledger {
             while (next < batch.size()) {
                 Queued row = batch.get(next);
                 try {
-                    bindInsert(statement, row.event(), row.time());
+                    bindInsert(statement, row.event(), row.time(), row.kind());
                     statement.executeUpdate();
                 } catch (SQLException rowFailed) {
                     if (!isDataError(rowFailed)) {
@@ -455,7 +483,7 @@ public final class Ledger {
         int kept = 0;
         for (Queued row : batch) {
             if (row.attempts() + 1 < FLUSH_ATTEMPTS) {
-                writeQueue.add(new Queued(row.event(), row.time(), row.attempts() + 1));
+                writeQueue.add(new Queued(row.event(), row.time(), row.attempts() + 1, row.kind()));
                 kept++;
             }
         }
@@ -463,7 +491,7 @@ public final class Ledger {
                 : "; " + (batch.size() - kept) + " of them were dropped after " + FLUSH_ATTEMPTS + " tries."));
     }
 
-    private void bindInsert(PreparedStatement statement, MoneyEvent event, long createdAt) throws SQLException {
+    private void bindInsert(PreparedStatement statement, MoneyEvent event, long createdAt, String kind) throws SQLException {
         statement.setString(1, event.player().toString());
         statement.setString(2, fit(event.playerName(), 32));
         statement.setString(3, fit(event.source() == null || event.source().isBlank() ? Sources.OTHER : event.source(), 32));
@@ -480,6 +508,7 @@ public final class Ledger {
         }
         statement.setString(11, fit(event.note(), 1024));
         statement.setLong(12, createdAt);
+        statement.setString(13, kind);
     }
 
     // the MySQL column sizes; a longer value from a third-party caller would fail its insert
@@ -494,18 +523,23 @@ public final class Ledger {
         return value.substring(0, end);
     }
 
+    /** Recent money rows of a player, newest first. Item transfers are left out: they are not money events. */
     public List<MoneyEvent> recent(UUID uuid, int limit) {
-        return recentRows(uuid, limit).stream().map(Row::event).toList();
+        return rows(uuid, limit, true).stream().map(Row::event).toList();
     }
 
     /** {@link #recent} with the time of each row. */
     public List<Row> recentRows(UUID uuid, int limit) {
+        return rows(uuid, limit, false);
+    }
+
+    private List<Row> rows(UUID uuid, int limit, boolean moneyOnly) {
         flushBeforeRead(); // ensure just-enqueued rows are visible to history queries
         String sql = """
                 SELECT uuid, username, source, action, amount, incoming, counterparty, counterparty_name,
-                       item, balance_after, note, created_at
-                FROM ledger WHERE uuid = ? ORDER BY created_at DESC, id DESC LIMIT ?
-                """;
+                       item, balance_after, note, created_at, kind
+                FROM ledger WHERE uuid = ?%s ORDER BY created_at DESC, id DESC LIMIT ?
+                """.formatted(moneyOnly ? " AND kind = 'money'" : "");
         List<Row> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -513,7 +547,7 @@ public final class Ledger {
             statement.setInt(2, Math.max(1, limit));
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    events.add(new Row(readEvent(rs), rs.getLong("created_at")));
+                    events.add(new Row(readEvent(rs), rs.getLong("created_at"), rs.getString("kind")));
                 }
             }
         } catch (SQLException exception) {
@@ -542,19 +576,23 @@ public final class Ledger {
 
     /** The most recent ledger rows between two specific players, in either direction, newest first. */
     public List<MoneyEvent> pairRecent(UUID a, UUID b, int limit) {
-        return pairRecentRows(a, b, limit).stream().map(Row::event).toList();
+        return pairRows(a, b, limit, true).stream().map(Row::event).toList();
     }
 
     /** {@link #pairRecent} with the time of each row. */
     public List<Row> pairRecentRows(UUID a, UUID b, int limit) {
+        return pairRows(a, b, limit, false);
+    }
+
+    private List<Row> pairRows(UUID a, UUID b, int limit, boolean moneyOnly) {
         flushBeforeRead();
         String sql = """
                 SELECT uuid, username, source, action, amount, incoming, counterparty, counterparty_name,
-                       item, balance_after, note, created_at
+                       item, balance_after, note, created_at, kind
                 FROM ledger
-                WHERE (uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?)
+                WHERE ((uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?))%s
                 ORDER BY created_at DESC, id DESC LIMIT ?
-                """;
+                """.formatted(moneyOnly ? " AND kind = 'money'" : "");
         List<Row> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -565,7 +603,7 @@ public final class Ledger {
             statement.setInt(5, Math.max(1, limit));
             try (ResultSet rs = statement.executeQuery()) {
                 while (rs.next()) {
-                    events.add(new Row(readEvent(rs), rs.getLong("created_at")));
+                    events.add(new Row(readEvent(rs), rs.getLong("created_at"), rs.getString("kind")));
                 }
             }
         } catch (SQLException exception) {
@@ -583,7 +621,8 @@ public final class Ledger {
         String sql = """
                 SELECT uuid, COUNT(*) c, SUM(amount) s
                 FROM ledger
-                WHERE incoming = 1 AND ((uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?))
+                WHERE incoming = 1 AND kind = 'money'
+                  AND ((uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?))
                 GROUP BY uuid
                 """;
         java.util.Map<UUID, double[]> out = new java.util.HashMap<>();
@@ -615,7 +654,7 @@ public final class Ledger {
             return 0.0;                          // closed while a check was in flight
         }
         flushBeforeRead();
-        String sql = "SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE uuid = ? AND incoming = 1 AND created_at >= ?"
+        String sql = "SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE uuid = ? AND incoming = 1 AND kind = 'money' AND created_at >= ?"
                 + (payer == null ? "" : " AND counterparty = ?");
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {

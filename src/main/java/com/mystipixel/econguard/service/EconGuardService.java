@@ -2,6 +2,7 @@ package com.mystipixel.econguard.service;
 
 import com.mystipixel.econguard.api.EconGuardAPI;
 import com.mystipixel.econguard.api.Flag;
+import com.mystipixel.econguard.api.ItemTransfer;
 import com.mystipixel.econguard.api.MoneyEvent;
 import com.mystipixel.econguard.data.Ledger;
 import org.bukkit.Bukkit;
@@ -12,6 +13,8 @@ import java.util.List;
 import java.util.UUID;
 
 public final class EconGuardService implements EconGuardAPI {
+    static final String ITEM_ACTION = "items";
+
     private final JavaPlugin plugin;
     private final Ledger ledger;
     private final AbuseMonitor monitor;
@@ -47,6 +50,44 @@ public final class EconGuardService implements EconGuardAPI {
             return;
         }
         analyze(event);
+    }
+
+    @Override
+    public void record(ItemTransfer transfer) {
+        if (transfer == null) {
+            return;
+        }
+        // Same promise as money: reporting never throws back into the caller's finished trade.
+        try {
+            for (MoneyEvent row : itemRows(transfer)) {
+                ledger.record(row, Ledger.ITEMS);
+            }
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record an item transfer from "
+                    + transfer.from() + ": " + throwable.getMessage());
+        }
+    }
+
+    /**
+     * The two ledger rows of one item transfer: the items leaving the giver, then reaching the receiver.
+     * The amount is the items' value, which nothing estimates yet, so it is 0.
+     */
+    static List<MoneyEvent> itemRows(ItemTransfer transfer) {
+        if (!transfer.valid()) {
+            return List.of();
+        }
+        String items = transfer.describe();
+        MoneyEvent.Builder gave = MoneyEvent.builder(transfer.from(), transfer.fromName())
+                .source(transfer.source()).action(ITEM_ACTION).amount(0).incoming(false)
+                .counterparty(transfer.to(), transfer.toName()).item(items);
+        MoneyEvent.Builder got = MoneyEvent.builder(transfer.to(), transfer.toName())
+                .source(transfer.source()).action(ITEM_ACTION).amount(0).incoming(true)
+                .counterparty(transfer.from(), transfer.fromName()).item(items);
+        if (transfer.note() != null) {
+            gave.note(transfer.note());
+            got.note(transfer.note());
+        }
+        return List.of(gave.build(), got.build());
     }
 
     private void analyze(MoneyEvent event) {

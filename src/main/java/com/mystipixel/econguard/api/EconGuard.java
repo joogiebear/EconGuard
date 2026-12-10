@@ -1,8 +1,10 @@
 package com.mystipixel.econguard.api;
 
 import org.bukkit.Bukkit;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.RegisteredServiceProvider;
 
+import java.util.List;
 import java.util.UUID;
 import java.util.Optional;
 
@@ -61,6 +63,19 @@ public final class EconGuard {
             }
             api.record(builder.build());
         });
+    }
+
+    /**
+     * Reflection-friendly item transfer recorder; a no-op when the service is unavailable. {@code items} are
+     * the stacks that went from one player to the other. {@code description} is the caller's wording for
+     * them, or {@code null} to have them named by type. Look it up with
+     * {@code getMethod("recordItems", UUID.class, String.class, UUID.class, String.class, String.class,
+     * List.class, String.class, String.class)}; it is missing on an EconGuard older than item transfers.
+     */
+    public static void recordItems(UUID from, String fromName, UUID to, String toName, String source,
+                                   List<ItemStack> items, String description, String note) {
+        get().ifPresent(api -> api.record(
+                ItemTransfer.of(from, fromName, to, toName, source, items).description(description).note(note)));
     }
 
     /**

@@ -31,6 +31,8 @@ history:
   header: "&eLedger for %player% (%count%):"
   # %direction% is incoming or outgoing below; %counterparty% and %item% are empty when not set.
   line: "&7%direction%%amount% &8| &f%source%/%action%%counterparty%%item%"
+  # a row for items that changed hands (a trade), which has no money amount
+  items-line: "&7%direction%&bitems &8| &f%source%%counterparty%%item%"
   # put before each line; blank to hide the time
   time: "&8%time% "
   incoming: "&a+"
@@ -46,6 +48,8 @@ pair:
   received-nothing: "&7  %player% received: &fnothing"
   # %direction% is incoming or outgoing below; %item% is empty when not set.
   line: "&7%direction%&f%player% &7%action% %amount% &8| &f%source%%item%"
+  # a row for items that changed hands; the totals above count money only
+  items-line: "&7%direction%&f%player% &bitems &8| &f%source%%item%"
   # put before each line; blank to hide the time
   time: "&8%time% "
   incoming: "&a→ "

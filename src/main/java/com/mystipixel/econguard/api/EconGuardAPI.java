@@ -12,6 +12,14 @@ public interface EconGuardAPI {
     /** Record a money movement: persists it to the unified ledger and runs anti-abuse analysis. */
     void record(MoneyEvent event);
 
+    /**
+     * Record items changing hands between two players. Kept in the ledger beside money rows and shown in
+     * {@code /econguard history} and {@code /econguard pair}; it is not money, so it never counts towards
+     * money totals. Does nothing when the transfer is not {@link ItemTransfer#valid() valid}.
+     */
+    default void record(ItemTransfer transfer) {
+    }
+
     /** Current anti-abuse flags awaiting review. */
     List<Flag> getFlags();
 
@@ -21,7 +29,7 @@ public interface EconGuardAPI {
     /** Clear all flags. */
     void clearFlags();
 
-    /** Recent ledger entries for a player, newest first. */
+    /** Recent money movements for a player, newest first. Item transfers are not included. */
     List<MoneyEvent> getHistory(UUID player, int limit);
 
     /** Whether this player currently carries an anti-abuse flag. O(1); safe on the main thread. */
