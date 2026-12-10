@@ -49,4 +49,38 @@ class TradeMathTest {
         // unpriced items received add nothing, but do not hide a priced gain
         assertEquals(500, TradeMath.itemGain(0, 0, NOTHING, new ItemWorth(500, 3)));
     }
+
+    @Test
+    void sellingAnItemForWhatItIsWorthIsNoCoinGain() {
+        assertEquals(0, TradeMath.coinGain(1_000_000, worth(1_000_000), NOTHING));
+        assertEquals(0, TradeMath.coinGain(900_000, worth(1_000_000), NOTHING), "sold below its worth");
+    }
+
+    @Test
+    void sellingACheapItemForAFortuneIsNearlyAllGain() {
+        assertEquals(999_999_999, TradeMath.coinGain(1_000_000_000, worth(1), NOTHING));
+        assertEquals(1_000_000, TradeMath.coinGain(2_000_000, worth(1_000_000), NOTHING));
+    }
+
+    @Test
+    void coinsForNothingAreAllGain() {
+        assertEquals(500, TradeMath.coinGain(500, NOTHING, NOTHING));
+    }
+
+    @Test
+    void unpricedItemsNeverExcuseAPayment() {
+        assertEquals(1_000_000, TradeMath.coinGain(1_000_000, new ItemWorth(0, 5), NOTHING));
+    }
+
+    @Test
+    void coinAndItemGainsAddUpToHowFarAheadThePlayerCameOut() {
+        // gave a 0.5M item, got 1M coins and a 1M item: 1.5M ahead
+        ItemWorth gave = worth(500_000);
+        ItemWorth got = worth(1_000_000);
+        double total = TradeMath.coinGain(1_000_000, gave, got) + TradeMath.itemGain(0, 1_000_000, gave, got);
+        assertEquals(1_500_000, total);
+        // gave a 2M item, got 1M coins and a 0.5M item: behind, so nothing
+        assertEquals(0, TradeMath.coinGain(1_000_000, worth(2_000_000), worth(500_000))
+                + TradeMath.itemGain(0, 1_000_000, worth(2_000_000), worth(500_000)));
+    }
 }
