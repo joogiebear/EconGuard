@@ -153,7 +153,8 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
                 // items changed hands: there is no money amount to show
                 messages.sendPrefixed(sender, messages.get("history.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
                         "history.items-line",
-                        "direction", direction, "source", event.source(), "counterparty", party, "item", item);
+                        "direction", direction, "value", worth(row, symbol), "source", event.source(),
+                        "counterparty", party, "item", item);
                 continue;
             }
             messages.sendPrefixed(sender, messages.get("history.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
@@ -192,7 +193,8 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             if (row.items()) {
                 messages.sendPrefixed(sender, messages.get("pair.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
                         "pair.items-line",
-                        "direction", direction, "player", event.playerName(), "source", event.source(), "item", item);
+                        "direction", direction, "player", event.playerName(), "value", worth(row, symbol),
+                        "source", event.source(), "item", item);
                 continue;
             }
             messages.sendPrefixed(sender, messages.get("pair.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
@@ -201,6 +203,19 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
                     "action", event.action(), "amount", Text.money(event.amount(), symbol),
                     "source", event.source(), "item", item);
         }
+    }
+
+    // " worth ~$2,400,000.00 (2 unpriced)"; empty for rows written before items were valued
+    private String worth(Ledger.Row row, String symbol) {
+        com.mystipixel.econguard.data.ItemNote worth = row.worth();
+        if (worth == null) {
+            return "";
+        }
+        String value = worth.value() > 0 || worth.unvalued() == 0
+                ? messages.get("items.value", "amount", Text.money(worth.value(), symbol)) : "";
+        String unpriced = worth.unvalued() > 0
+                ? messages.get("items.unpriced", "count", String.valueOf(worth.unvalued())) : "";
+        return value + unpriced;
     }
 
     private void sendTotal(CommandSender sender, String name, double[] total, String symbol) {

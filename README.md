@@ -201,11 +201,34 @@ EconGuard.get().ifPresent(api -> api.record(
                 .description("1x NETHERITE_SWORD \"Doombringer\"")));  // optional; named by type without it
 ```
 
+**Reporting a whole trade** is better when you know both sides, because then the items can be weighed
+against what came back:
+
+```java
+EconGuard.get().ifPresent(api -> api.record(
+    Trade.between(a.getUniqueId(), a.getName(), b.getUniqueId(), b.getName(), Sources.TRADE)
+         .coins(aPaid, bPaid)          // what each player handed over
+         .items(aGave, bGave)));
+```
+
+EconGuard writes the net coins as money rows and each side's items as item rows, puts a value on the
+items, and checks the player who came out ahead as if they had been paid the difference. By reflection:
+`EconGuard.recordTrade(...)`.
+
+**What an item is worth** comes from the `item-values` table in `config.yml` first, then from
+RoyalBazaar's current price when the bazaar lists that exact item. Anything else is *unpriced*:
+enchanted gear, filled shulkers and custom items nobody listed are never guessed at. An unpriced item
+adds nothing to the value, a player who paid with unpriced items is not counted as ahead, and a young
+account that is handed several unpriced stacks for nothing raises an alert for staff rather than a flag.
+The value used is saved with the row, so later price changes don't rewrite history. Switches are under
+`detection.item-transfers`.
+
 Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
-are not money: they stay out of the totals, out of `getHistory` and out of the abuse checks. A plugin
+are not money: they stay out of the money totals and out of `getHistory`. A single `ItemTransfer` is
+one direction only, so it is shown with its value but not checked; a `Trade` is. A plugin
 that reports by reflection can call `EconGuard.recordItems(...)` instead. `ItemTransfer` needs
 EconGuard 2026.50.1 or newer; a plugin that must also run beside an older EconGuard should look the
-bridge method up by reflection and skip the report when it is missing.
+bridge method up by reflection and skip the report when it is missing. `Trade` needs 2026.50.2.
 
 **The interface:**
 
@@ -213,6 +236,7 @@ bridge method up by reflection and skip the report when it is missing.
 public interface EconGuardAPI {
     void record(MoneyEvent event);
     void record(ItemTransfer transfer);
+    void record(Trade trade);
     List<Flag> getFlags();
     boolean clearFlag(UUID player);
     void clearFlags();

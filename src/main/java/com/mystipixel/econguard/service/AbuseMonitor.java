@@ -133,6 +133,32 @@ public final class AbuseMonitor {
         incomingChecks(event, now, symbol, isYoung(age));
     }
 
+    /** Announces a large gain in item value where item value is kept out of the money checks. */
+    public void itemGain(MoneyEvent received, double gain) {
+        String symbol = plugin.getConfig().getString("currency-symbol", "$");
+        alerter.alert(messages.get("alerts.item-gain", "player", safe(received.playerName()),
+                "amount", Text.money(gain, symbol), "counterparty", safe(received.counterpartyName()),
+                "source", received.source()));
+    }
+
+    /**
+     * A young account handed several items nobody can price, for nothing in return: announced for staff
+     * to look at, never flagged, since no value is known.
+     */
+    public void unpricedItems(UUID receiver, String receiverName, String giverName, int stacks, String source) {
+        Runnable alert = () -> {
+            if (isYoung(knownAge(receiver))) {
+                alerter.alert(messages.get("alerts.unpriced-items", "player", safe(receiverName),
+                        "count", String.valueOf(stacks), "counterparty", safe(giverName), "source", source));
+            }
+        };
+        if (knownAge(receiver) == null) {
+            whenAgeLoaded(receiver, alert);
+            return;
+        }
+        alert.run();
+    }
+
     private void incomingChecks(MoneyEvent event, long now, String symbol, boolean young) {
 
         double youngIncoming = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);

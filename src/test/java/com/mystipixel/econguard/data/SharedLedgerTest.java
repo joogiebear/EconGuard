@@ -213,7 +213,7 @@ class SharedLedgerTest {
     }
 
     @Test
-    void itemRowsAreShownButNeverCountedAsMoney() {
+    void itemRowsAreShownApartFromMoneyAndOnlyTheirCountedValueAddsUp() {
         Ledger a = sqlite("a");
         long since = Instant.now().getEpochSecond() - 60;
         a.record(payment(40, payer));
@@ -226,11 +226,13 @@ class SharedLedgerTest {
         assertEquals(3, rows.size());
         assertEquals(2, rows.stream().filter(Ledger.Row::items).count());
         assertEquals(2, a.pairRecentRows(alt, payer, 10).stream().filter(Ledger.Row::items).count());
+        assertEquals(null, rows.get(0).worth(), "a row without a worth note was never valued");
 
         assertEquals(List.of(40.0), a.recent(alt, 10).stream().map(MoneyEvent::amount).toList());
         assertEquals(1, a.pairRecent(alt, payer, 10).size());
-        assertEquals(40.0, a.receivedSince(alt, null, since), 0.001);
-        assertEquals(40.0, a.receivedSince(alt, payer, since), 0.001);
+        // the amount of an item row is the item value the checks count, so the shared totals include it
+        assertEquals(940.0, a.receivedSince(alt, null, since), 0.001);
+        assertEquals(940.0, a.receivedSince(alt, payer, since), 0.001);
         double[] total = a.pairTotals(alt, payer).get(alt);
         assertEquals(1.0, total[0], 0.001);
         assertEquals(40.0, total[1], 0.001);

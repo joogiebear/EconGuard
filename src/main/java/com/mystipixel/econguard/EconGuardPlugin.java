@@ -42,7 +42,8 @@ public final class EconGuardPlugin extends JavaPlugin implements Listener {
 
         Alerter alerter = new Alerter(this);
         this.monitor = new AbuseMonitor(this, ledger, alerter, messages);
-        this.service = new EconGuardService(this, ledger, monitor);
+        this.service = new EconGuardService(this, ledger, monitor,
+                new com.mystipixel.econguard.service.ItemPrices(this));
 
         getServer().getServicesManager().register(EconGuardAPI.class, service, this, ServicePriority.Normal);
 

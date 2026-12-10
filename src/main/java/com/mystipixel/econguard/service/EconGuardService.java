@@ -4,6 +4,8 @@ import com.mystipixel.econguard.api.EconGuardAPI;
 import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.ItemTransfer;
 import com.mystipixel.econguard.api.MoneyEvent;
+import com.mystipixel.econguard.api.Trade;
+import com.mystipixel.econguard.data.ItemNote;
 import com.mystipixel.econguard.data.Ledger;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.IllegalPluginAccessException;
@@ -18,11 +20,18 @@ public final class EconGuardService implements EconGuardAPI {
     private final JavaPlugin plugin;
     private final Ledger ledger;
     private final AbuseMonitor monitor;
+    private final ItemValuer prices;
 
     public EconGuardService(JavaPlugin plugin, Ledger ledger, AbuseMonitor monitor) {
+        this(plugin, ledger, monitor, null);
+    }
+
+    /** @param prices what puts a value on traded items, or null to record them without one */
+    public EconGuardService(JavaPlugin plugin, Ledger ledger, AbuseMonitor monitor, ItemValuer prices) {
         this.plugin = plugin;
         this.ledger = ledger;
         this.monitor = monitor;
+        this.prices = prices;
     }
 
     @Override
@@ -54,40 +63,153 @@ public final class EconGuardService implements EconGuardAPI {
 
     @Override
     public void record(ItemTransfer transfer) {
-        if (transfer == null) {
+        if (transfer == null || !transfer.valid()) {
             return;
         }
         // Same promise as money: reporting never throws back into the caller's finished trade.
         try {
-            for (MoneyEvent row : itemRows(transfer)) {
-                ledger.record(row, Ledger.ITEMS);
-            }
+            ItemWorth worth = valuing() ? prices.worth(transfer.items()) : null;
+            // one direction only says nothing about what came back, so nothing is counted
+            writeItems(transfer.from(), transfer.fromName(), transfer.to(), transfer.toName(), transfer.source(),
+                    transfer.describe(), worth, transfer.note(), 0);
         } catch (Throwable throwable) {
             plugin.getLogger().warning("EconGuard could not record an item transfer from "
                     + transfer.from() + ": " + throwable.getMessage());
         }
     }
 
-    /**
-     * The two ledger rows of one item transfer: the items leaving the giver, then reaching the receiver.
-     * The amount is the items' value, which nothing estimates yet, so it is 0.
-     */
-    static List<MoneyEvent> itemRows(ItemTransfer transfer) {
-        if (!transfer.valid()) {
+    @Override
+    public void record(Trade trade) {
+        if (trade == null || !trade.valid()) {
+            return;
+        }
+        try {
+            recordTrade(trade);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a trade between " + trade.first() + " and "
+                    + trade.second() + ": " + throwable.getMessage());
+        }
+    }
+
+    private void recordTrade(Trade trade) {
+        if (!Bukkit.isPrimaryThread()) {
+            // prices and account ages are read on the main thread
+            try {
+                Bukkit.getScheduler().runTask(plugin, () -> record(trade));
+            } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+                plugin.getLogger().warning("EconGuard could not record a trade reported off the main thread "
+                        + "while shutting down.");
+            }
+            return;
+        }
+        for (MoneyEvent coins : coinRows(trade)) {
+            record(coins);
+        }
+        boolean valuing = valuing();
+        ItemWorth firstWorth = valuing ? prices.worth(trade.firstGave()) : null;
+        ItemWorth secondWorth = valuing ? prices.worth(trade.secondGave()) : null;
+        boolean counting = valuing && plugin.getConfig().getBoolean("detection.item-transfers.count-as-money", true);
+        double firstGain = valuing
+                ? TradeMath.itemGain(trade.firstPaid(), trade.secondPaid(), firstWorth, secondWorth) : 0;
+        double secondGain = valuing
+                ? TradeMath.itemGain(trade.secondPaid(), trade.firstPaid(), secondWorth, firstWorth) : 0;
+
+        // the first player's items reach the second, so the second player's gain rides on that row
+        MoneyEvent toSecond = trade.firstGave().isEmpty() ? null : writeItems(trade.first(), trade.firstName(),
+                trade.second(), trade.secondName(), trade.source(), text(trade.firstText(), trade.firstGave()),
+                firstWorth, trade.note(), counting ? secondGain : 0);
+        MoneyEvent toFirst = trade.secondGave().isEmpty() ? null : writeItems(trade.second(), trade.secondName(),
+                trade.first(), trade.firstName(), trade.source(), text(trade.secondText(), trade.secondGave()),
+                secondWorth, trade.note(), counting ? firstGain : 0);
+        if (!valuing) {
+            return;
+        }
+        checkGain(toSecond, secondGain, counting);
+        checkGain(toFirst, firstGain, counting);
+        // items nobody can price, handed over for nothing
+        if (trade.secondGave().isEmpty() && trade.secondPaid() <= trade.firstPaid()) {
+            unpriced(trade.second(), trade.secondName(), trade.firstName(), firstWorth, trade.source());
+        }
+        if (trade.firstGave().isEmpty() && trade.firstPaid() <= trade.secondPaid()) {
+            unpriced(trade.first(), trade.firstName(), trade.secondName(), secondWorth, trade.source());
+        }
+    }
+
+    private boolean valuing() {
+        return prices != null && plugin.getConfig().getBoolean("detection.item-transfers.enabled", true);
+    }
+
+    private static String text(String callers, List<org.bukkit.inventory.ItemStack> stacks) {
+        return ItemTransfer.of(null, null, null, null, null, stacks).description(callers).describe();
+    }
+
+    /** The money rows of a trade: each player's net coins, as trade plugins have always reported them. */
+    static List<MoneyEvent> coinRows(Trade trade) {
+        double net = trade.secondPaid() - trade.firstPaid(); // what the first player came out with
+        if (net == 0) {
             return List.of();
         }
-        String items = transfer.describe();
-        MoneyEvent.Builder gave = MoneyEvent.builder(transfer.from(), transfer.fromName())
-                .source(transfer.source()).action(ITEM_ACTION).amount(0).incoming(false)
-                .counterparty(transfer.to(), transfer.toName()).item(items);
-        MoneyEvent.Builder got = MoneyEvent.builder(transfer.to(), transfer.toName())
-                .source(transfer.source()).action(ITEM_ACTION).amount(0).incoming(true)
-                .counterparty(transfer.from(), transfer.fromName()).item(items);
-        if (transfer.note() != null) {
-            gave.note(transfer.note());
-            got.note(transfer.note());
+        return List.of(
+                MoneyEvent.builder(trade.first(), trade.firstName()).source(trade.source()).action("trade")
+                        .amount(Math.abs(net)).incoming(net > 0)
+                        .counterparty(trade.second(), trade.secondName()).build(),
+                MoneyEvent.builder(trade.second(), trade.secondName()).source(trade.source()).action("trade")
+                        .amount(Math.abs(net)).incoming(net < 0)
+                        .counterparty(trade.first(), trade.firstName()).build());
+    }
+
+    // writes both rows of one direction and returns the receiver's
+    private MoneyEvent writeItems(UUID from, String fromName, UUID to, String toName, String source, String items,
+                                  ItemWorth worth, String note, double counted) {
+        List<MoneyEvent> rows = itemRows(from, fromName, to, toName, source, items, worth, note, counted);
+        for (MoneyEvent row : rows) {
+            ledger.record(row, Ledger.ITEMS);
+        }
+        return rows.get(1);
+    }
+
+    /**
+     * The two ledger rows of items going one way: leaving the giver, then reaching the receiver. The
+     * amount is the item value the checks count for the receiver, 0 on the giver's row; what the items
+     * were worth goes in the note.
+     */
+    static List<MoneyEvent> itemRows(UUID from, String fromName, UUID to, String toName, String source,
+                                     String items, ItemWorth worth, String note, double counted) {
+        String kept = worth == null ? note : new ItemNote(worth.value(), worth.unvalued()).encode(note);
+        MoneyEvent.Builder gave = MoneyEvent.builder(from, fromName)
+                .source(source).action(ITEM_ACTION).amount(0).incoming(false)
+                .counterparty(to, toName).item(items);
+        MoneyEvent.Builder got = MoneyEvent.builder(to, toName)
+                .source(source).action(ITEM_ACTION).amount(counted).incoming(true)
+                .counterparty(from, fromName).item(items);
+        if (kept != null) {
+            gave.note(kept);
+            got.note(kept);
         }
         return List.of(gave.build(), got.build());
+    }
+
+    // The receiver's row carries the gain. Counted as money, it goes through the same checks as a payment;
+    // otherwise a large one is only announced.
+    private void checkGain(MoneyEvent received, double gain, boolean counting) {
+        if (received == null || !(gain > 0)) {
+            return;
+        }
+        if (counting) {
+            analyze(received);
+            return;
+        }
+        double alertAt = plugin.getConfig().getDouble("detection.item-transfers.alert-value", 0.0);
+        if (alertAt > 0 && gain >= alertAt) {
+            monitor.itemGain(received, gain);
+        }
+    }
+
+    private void unpriced(UUID receiver, String receiverName, String giverName, ItemWorth given, String source) {
+        int alertAt = plugin.getConfig().getInt("detection.item-transfers.unvalued-alert", 3);
+        if (given != null && alertAt > 0 && given.unvalued() >= alertAt) {
+            monitor.unpricedItems(receiver, receiverName, giverName, given.unvalued(), source);
+        }
     }
 
     private void analyze(MoneyEvent event) {

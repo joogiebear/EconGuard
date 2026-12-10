@@ -14,10 +14,19 @@ public interface EconGuardAPI {
 
     /**
      * Record items changing hands between two players. Kept in the ledger beside money rows and shown in
-     * {@code /econguard history} and {@code /econguard pair}; it is not money, so it never counts towards
-     * money totals. Does nothing when the transfer is not {@link ItemTransfer#valid() valid}.
+     * {@code /econguard history} and {@code /econguard pair}; it is shown with its estimated
+     * value but, being one direction only, is never counted by the checks: report a {@link Trade} for that. Does nothing when the transfer is not {@link ItemTransfer#valid() valid}.
      */
     default void record(ItemTransfer transfer) {
+    }
+
+    /**
+     * Record a finished exchange between two players: the net coins as money rows, each side's items as
+     * item rows with their estimated value, and the side that came out ahead checked like an incoming
+     * payment of that size. Call it from the main thread, where prices can be read. Does nothing when the
+     * trade is not {@link Trade#valid() valid}.
+     */
+    default void record(Trade trade) {
     }
 
     /** Current anti-abuse flags awaiting review. */
