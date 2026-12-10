@@ -576,19 +576,23 @@ public final class Ledger {
 
     /** The most recent ledger rows between two specific players, in either direction, newest first. */
     public List<MoneyEvent> pairRecent(UUID a, UUID b, int limit) {
-        return pairRecentRows(a, b, limit).stream().filter(row -> !row.items()).map(Row::event).toList();
+        return pairRows(a, b, limit, true).stream().map(Row::event).toList();
     }
 
     /** {@link #pairRecent} with the time of each row. */
     public List<Row> pairRecentRows(UUID a, UUID b, int limit) {
+        return pairRows(a, b, limit, false);
+    }
+
+    private List<Row> pairRows(UUID a, UUID b, int limit, boolean moneyOnly) {
         flushBeforeRead();
         String sql = """
                 SELECT uuid, username, source, action, amount, incoming, counterparty, counterparty_name,
                        item, balance_after, note, created_at, kind
                 FROM ledger
-                WHERE (uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?)
+                WHERE ((uuid = ? AND counterparty = ?) OR (uuid = ? AND counterparty = ?))%s
                 ORDER BY created_at DESC, id DESC LIMIT ?
-                """;
+                """.formatted(moneyOnly ? " AND kind = 'money'" : "");
         List<Row> events = new ArrayList<>();
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {

@@ -203,7 +203,9 @@ EconGuard.get().ifPresent(api -> api.record(
 
 Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
 are not money: they stay out of the totals, out of `getHistory` and out of the abuse checks. A plugin
-that reports by reflection can call `EconGuard.recordItems(...)` instead.
+that reports by reflection can call `EconGuard.recordItems(...)` instead. `ItemTransfer` needs
+EconGuard 2026.50.1 or newer; a plugin that must also run beside an older EconGuard should look the
+bridge method up by reflection and skip the report when it is missing.
 
 **The interface:**
 
@@ -243,6 +245,9 @@ MySQL is supported too, for one server or for several.
 Point every server at the same MySQL/MariaDB database and they share one ledger and one set of flags:
 `/econguard history` shows a player's payments from every server.
 
+- **Upgrade every server together when the ledger format changes.** The version that added item
+  transfers moved the ledger to schema 2. Once one server has started on it, a server still on an
+  older EconGuard refuses to start its storage against that database until it is updated too.
 - **Flags reach every server.** Each server re-reads the flags every `refresh-seconds`, so a player
   flagged on one server is refused on the others (with `block-flagged-trades`) within that time, and
   clearing a flag clears it everywhere.
