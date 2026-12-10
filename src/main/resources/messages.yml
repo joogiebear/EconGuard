@@ -30,7 +30,9 @@ history:
   empty: "&eNo ledger history for %player%."
   header: "&eLedger for %player% (%count%):"
   # %direction% is incoming or outgoing below; %counterparty% and %item% are empty when not set.
-  line: "&8%time% &7%direction%%amount% &8| &f%source%/%action%%counterparty%%item%"
+  line: "&7%direction%%amount% &8| &f%source%/%action%%counterparty%%item%"
+  # put before each line; blank to hide the time
+  time: "&8%time% "
   incoming: "&a+"
   outgoing: "&c-"
   counterparty: " &8(%name%)"
@@ -43,7 +45,9 @@ pair:
   received: "&7  %player% received &f%amount% &7in &f%count%&7 transfer(s)"
   received-nothing: "&7  %player% received: &fnothing"
   # %direction% is incoming or outgoing below; %item% is empty when not set.
-  line: "&8%time% &7%direction%&f%player% &7%action% %amount% &8| &f%source%%item%"
+  line: "&7%direction%&f%player% &7%action% %amount% &8| &f%source%%item%"
+  # put before each line; blank to hide the time
+  time: "&8%time% "
   incoming: "&a→ "
   outgoing: "&c← "
   item: " &8[%item%]"

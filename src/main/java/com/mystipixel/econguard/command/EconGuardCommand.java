@@ -149,7 +149,8 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             String party = event.hasCounterparty()
                     ? messages.get("history.counterparty", "name", event.counterpartyName()) : "";
             String item = event.item() == null ? "" : messages.get("history.item", "item", event.item());
-            messages.send(sender, "history.line", "time", TIME.format(Instant.ofEpochSecond(row.time())),
+            messages.sendPrefixed(sender, messages.get("history.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
+                    "history.line",
                     "direction", direction, "amount", Text.money(event.amount(), symbol),
                     "source", event.source(), "action", event.action(), "counterparty", party, "item", item);
         }
@@ -181,7 +182,8 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             MoneyEvent event = row.event();
             String direction = event.incoming() ? messages.get("pair.incoming") : messages.get("pair.outgoing");
             String item = event.item() == null ? "" : messages.get("pair.item", "item", event.item());
-            messages.send(sender, "pair.line", "time", TIME.format(Instant.ofEpochSecond(row.time())),
+            messages.sendPrefixed(sender, messages.get("pair.time", "time", TIME.format(Instant.ofEpochSecond(row.time()))),
+                    "pair.line",
                     "direction", direction, "player", event.playerName(),
                     "action", event.action(), "amount", Text.money(event.amount(), symbol),
                     "source", event.source(), "item", item);
