@@ -5,6 +5,7 @@ import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.MoneyEvent;
 import com.mystipixel.econguard.data.Ledger;
 import org.bukkit.Bukkit;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.util.List;
@@ -26,23 +27,33 @@ public final class EconGuardService implements EconGuardAPI {
         if (event == null || event.player() == null) {
             return;
         }
-        // The ledger (shared connection) and analysis (Bukkit player state) are main-thread only.
-        // If a feature plugin reports from an async task, bounce to the main thread instead of risking
-        // a corrupt read/write.
-        if (!Bukkit.isPrimaryThread()) {
-            Bukkit.getScheduler().runTask(plugin, () -> process(event));
-            return;
-        }
-        process(event);
-    }
-
-    private void process(MoneyEvent event) {
         // Auditing must never throw back into a caller's committed money transaction.
         try {
+            // the ledger queue is thread-safe, so the row is kept even if the bounce below cannot run
+            // (an async caller during shutdown)
             ledger.record(event);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a money event for "
+                    + event.player() + ": " + throwable.getMessage());
+            return;
+        }
+        // analysis reads Bukkit player state, so it is main-thread only
+        if (!Bukkit.isPrimaryThread()) {
+            try {
+                Bukkit.getScheduler().runTask(plugin, () -> analyze(event));
+            } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+                // shutting down: the row is saved, only the analysis is skipped
+            }
+            return;
+        }
+        analyze(event);
+    }
+
+    private void analyze(MoneyEvent event) {
+        try {
             monitor.analyze(event);
         } catch (Throwable throwable) {
-            plugin.getLogger().warning("EconGuard failed to process a money event for "
+            plugin.getLogger().warning("EconGuard failed to analyse a money event for "
                     + event.player() + ": " + throwable.getMessage());
         }
     }
@@ -78,6 +89,16 @@ public final class EconGuardService implements EconGuardAPI {
             return true;
         }
         return !isFlagged(player);
+    }
+
+    /** {@link #getHistory} with the time of each row. */
+    public List<Ledger.Row> historyRows(UUID player, int limit) {
+        return ledger.recentRows(player, limit);
+    }
+
+    /** Recent ledger rows between two specific players, either direction, newest first, with times. */
+    public List<Ledger.Row> pairRecentRows(UUID a, UUID b, int limit) {
+        return ledger.pairRecentRows(a, b, limit);
     }
 
     /** Recent ledger rows between two specific players, either direction, newest first. */

@@ -184,6 +184,70 @@ class SharedLedgerTest {
         }
     }
 
+    @Test
+    void oneBadRowDoesNotCostTheRestOfItsBatch() throws Exception {
+        Ledger a = sqlite("a");
+        try (Connection c = DriverManager.getConnection("jdbc:sqlite:" + dir.resolve("econguard.db"));
+             Statement st = c.createStatement()) {
+            st.execute("CREATE TRIGGER reject_bad BEFORE INSERT ON ledger WHEN NEW.note = 'bad'"
+                    + " BEGIN SELECT RAISE(ABORT, 'bad row'); END");
+        }
+        a.record(payment(1, payer));
+        a.record(MoneyEvent.builder(alt, "alt").amount(2).note("bad").build());
+        a.record(payment(3, payer));
+        a.flush();
+        assertEquals(List.of(3.0, 1.0), a.recent(alt, 10).stream().map(MoneyEvent::amount).toList());
+    }
+
+    @Test
+    void missingAndOverlongFieldsAreFittedToTheColumns() {
+        Ledger a = sqlite("a");
+        a.record(MoneyEvent.builder(alt, "alt").source(null).action(" ").item("x".repeat(400)).amount(5).build());
+        a.record(MoneyEvent.builder(alt, "alt").amount(Double.NaN).build());
+        a.flush();
+        List<MoneyEvent> rows = a.recent(alt, 10);
+        assertEquals(1, rows.size(), "the NaN amount is not recorded");
+        assertEquals("other", rows.get(0).source());
+        assertEquals("transaction", rows.get(0).action());
+        assertEquals(255, rows.get(0).item().length());
+    }
+
+    @Test
+    void historyRowsCarryTheirTime() {
+        Ledger a = sqlite("a");
+        long before = Instant.now().getEpochSecond();
+        a.record(payment(1, payer));
+        List<Ledger.Row> rows = a.recentRows(alt, 10);
+        assertEquals(1, rows.size());
+        assertTrue(rows.get(0).time() >= before && rows.get(0).time() <= Instant.now().getEpochSecond());
+    }
+
+    @Test
+    void pruningSkipsFlaggedPlayers() {
+        Ledger a = sqlite("a");
+        for (int i = 0; i < 5; i++) {
+            a.record(payment(i + 1, payer));
+        }
+        a.saveFlag(flag("velocity", "review me"));
+        a.prune(2);
+        assertEquals(5, a.recent(alt, 10).size(), "a flagged player's history is kept");
+        a.clearFlag(alt);
+        a.prune(2);
+        assertEquals(2, a.recent(alt, 10).size());
+    }
+
+    @Test
+    void closingWritesEveryQueuedRowNotJustOneBatch() {
+        Ledger a = sqlite("a");
+        for (int i = 0; i < 4500; i++) {
+            a.record(payment(1, payer));
+        }
+        a.close();
+        opened.remove(a);
+        Ledger b = sqlite("b");
+        assertEquals(4500, b.countLedger());
+    }
+
     private Flag flag(String type, String reason) {
         return new Flag(alt, "alt", type, reason, Instant.now().getEpochSecond());
     }

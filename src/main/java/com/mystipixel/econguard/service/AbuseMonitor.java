@@ -9,13 +9,16 @@ import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Statistic;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.java.JavaPlugin;
 
 import java.time.Clock;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -52,7 +55,9 @@ public final class AbuseMonitor {
                     return size() > AGE_CACHE_SIZE;
                 }
             });
-    private final Set<UUID> loadingAges = ConcurrentHashMap.newKeySet();
+    // offline payees whose age is being read, with the checks that wait for it; main thread only
+    private final Map<UUID, List<Runnable>> waitingForAge = new java.util.HashMap<>();
+    private static final int MAX_WAITING_PER_PLAYER = 256;
 
     private final Clock clock;
 
@@ -118,7 +123,17 @@ public final class AbuseMonitor {
         if (!event.incoming()) {
             return;
         }
-        boolean young = isYoungAccount(event.player());
+        AccountAge age = knownAge(event.player());
+        if (age == null) {
+            // An offline player whose age is not cached yet: guessing "young" flagged veterans whose
+            // auction sold while they were away. Run these checks once the age has been read.
+            whenAgeLoaded(event.player(), () -> incomingChecks(event, now, symbol, isYoung(knownAge(event.player()))));
+            return;
+        }
+        incomingChecks(event, now, symbol, isYoung(age));
+    }
+
+    private void incomingChecks(MoneyEvent event, long now, String symbol, boolean young) {
 
         double youngIncoming = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);
         if (young && event.hasCounterparty() && youngIncoming > 0 && event.amount() >= youngIncoming) {
@@ -230,17 +245,49 @@ public final class AbuseMonitor {
         return new AccountAge(firstPlayed, firstPlayed > 0L ? player.getStatistic(Statistic.PLAY_ONE_MINUTE) : 0L);
     }
 
-    private void loadAgeAsync(UUID uuid) {
-        if (!loadingAges.add(uuid)) {
+    // Main thread only, like the waiting map: the async read hands its result back with runTask.
+    private void whenAgeLoaded(UUID uuid, Runnable then) {
+        List<Runnable> queue = waitingForAge.get(uuid);
+        if (queue != null) {
+            if (queue.size() < MAX_WAITING_PER_PLAYER) {
+                queue.add(then);
+            }
             return;
         }
-        plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
-            try {
-                offlineAges.put(uuid, ageOf(Bukkit.getOfflinePlayer(uuid)));
-            } finally {
-                loadingAges.remove(uuid);
-            }
-        });
+        queue = new ArrayList<>();
+        queue.add(then);
+        waitingForAge.put(uuid, queue);
+        try {
+            plugin.getServer().getScheduler().runTaskAsynchronously(plugin, () -> {
+                AccountAge age;
+                try {
+                    age = ageOf(Bukkit.getOfflinePlayer(uuid));
+                } catch (RuntimeException failed) {
+                    age = new AccountAge(0L, 0L); // unreadable: treated as brand new, as before
+                }
+                AccountAge loaded = age;
+                try {
+                    plugin.getServer().getScheduler().runTask(plugin, () -> {
+                        offlineAges.put(uuid, loaded);
+                        List<Runnable> waiting = waitingForAge.remove(uuid);
+                        if (waiting != null) {
+                            for (Runnable check : waiting) {
+                                try {
+                                    check.run();
+                                } catch (RuntimeException failed) {
+                                    plugin.getLogger().warning("EconGuard failed to analyse a money event for "
+                                            + uuid + ": " + failed.getMessage());
+                                }
+                            }
+                        }
+                    });
+                } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+                    // shutting down
+                }
+            });
+        } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+            waitingForAge.remove(uuid);
+        }
     }
 
     private static <K> void pruneStale(Map<K, Deque<Sample>> windows, long now, long windowSeconds) {
@@ -277,17 +324,15 @@ public final class AbuseMonitor {
         });
     }
 
-    private boolean isYoungAccount(UUID uuid) {
+    private AccountAge knownAge(UUID uuid) {
+        Player online = Bukkit.getPlayer(uuid);
+        return online != null ? ageOf(online) : offlineAges.get(uuid);
+    }
+
+    private boolean isYoung(AccountAge age) {
         long maxAgeDays = Math.max(0L, plugin.getConfig().getLong("young-account.max-age-days", 3L));
         long maxPlaytimeHours = Math.max(0L, plugin.getConfig().getLong("young-account.max-playtime-hours", 10L));
-
-        Player online = Bukkit.getPlayer(uuid);
-        AccountAge age = online != null ? ageOf(online) : offlineAges.get(uuid);
-        if (age == null) {
-            loadAgeAsync(uuid);
-            return true; // unknown until the async read lands; young is the safe side
-        }
-        if (age.firstPlayed() <= 0L) {
+        if (age == null || age.firstPlayed() <= 0L) {
             return true; // never seen before / unknown -> treat as brand new
         }
         if ((clock.millis() - age.firstPlayed()) / 86_400_000L < maxAgeDays) {

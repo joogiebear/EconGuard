@@ -303,7 +303,7 @@ class AbuseMonitorTest {
     }
 
     @Test
-    void anOfflineVeteranIsNotYoungOnceItsAgeIsKnown() {
+    void anOfflineVeteranWhoseAgeIsNotCachedIsNeverFlaggedYoung() {
         OfflinePlayer offline = account(OfflinePlayer.class, 30, 500);
         goOffline();
         bukkit.when(() -> Bukkit.getOfflinePlayer(alt)).thenReturn(offline);
@@ -316,15 +316,38 @@ class AbuseMonitorTest {
         });
 
         monitor.analyze(transfer(500));
+        monitor.analyze(transfer(500));
         bukkit.verify(() -> Bukkit.getOfflinePlayer(alt), never());
-        assertEquals(2, queued.size(), "an age load and a flag save, both off the main thread");
+        assertEquals(1, queued.size(), "one age load off the main thread, and no guess before it lands");
+        assertFalse(ledger.isFlaggedFast(alt));
 
         when(plugin.getServer().getScheduler()).thenReturn(scheduler);
         queued.forEach(Runnable::run);
-        assertTrue(ledger.clearFlag(alt));
-        monitor.analyze(transfer(500));
 
         assertFalse(ledger.isFlaggedFast(alt));
+        verify(alerter, never()).alert(contains("FLAGGED"));
+    }
+
+    @Test
+    void anOfflineAltIsFlaggedOnceItsAgeLands() {
+        OfflinePlayer offline = account(OfflinePlayer.class, 30, 1);
+        goOffline();
+        bukkit.when(() -> Bukkit.getOfflinePlayer(alt)).thenReturn(offline);
+        BukkitScheduler deferred = mock(BukkitScheduler.class);
+        when(plugin.getServer().getScheduler()).thenReturn(deferred);
+        java.util.List<Runnable> queued = new java.util.ArrayList<>();
+        when(deferred.runTaskAsynchronously(eq(plugin), any(Runnable.class))).thenAnswer(invocation -> {
+            queued.add(invocation.getArgument(1));
+            return mock(BukkitTask.class);
+        });
+
+        monitor.analyze(transfer(500));
+        assertFalse(ledger.isFlaggedFast(alt));
+
+        when(plugin.getServer().getScheduler()).thenReturn(scheduler);
+        queued.forEach(Runnable::run);
+
+        assertTrue(ledger.isFlaggedFast(alt, "young-incoming"));
     }
 
     @Test

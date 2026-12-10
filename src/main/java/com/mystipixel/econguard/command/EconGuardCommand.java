@@ -2,6 +2,7 @@ package com.mystipixel.econguard.command;
 
 import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.MoneyEvent;
+import com.mystipixel.econguard.data.Ledger;
 import com.mystipixel.econguard.message.MessageManager;
 import com.mystipixel.econguard.service.EconGuardService;
 import com.mystipixel.econguard.util.Text;
@@ -10,6 +11,7 @@ import org.bukkit.OfflinePlayer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -25,6 +27,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 
 public final class EconGuardCommand implements CommandExecutor, TabCompleter {
+    private static final int MAX_LIMIT = 50;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("MM/dd HH:mm").withZone(ZoneId.systemDefault());
 
     private final JavaPlugin plugin;
@@ -47,13 +50,11 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             usage(sender);
             return true;
         }
-        // query subcommands do blocking I/O (database, offline player by name), so they run async;
-        // Paper's sendMessage is thread-safe
         switch (args[0].toLowerCase()) {
-            case "flags" -> Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> flags(sender, args));
-            case "history" -> Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> history(sender, args));
-            case "pair" -> Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> pair(sender, args));
-            case "stats" -> Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> stats(sender));
+            case "flags" -> query(sender, () -> flags(sender, args));
+            case "history" -> query(sender, () -> history(sender, args));
+            case "pair" -> query(sender, () -> pair(sender, args));
+            case "stats" -> query(sender, () -> stats(sender));
             case "reload" -> {
                 plugin.reloadConfig();
                 new com.mystipixel.econguard.config.ConfigValidator(plugin).validate();
@@ -63,6 +64,36 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             default -> usage(sender);
         }
         return true;
+    }
+
+    // Query subcommands do blocking I/O (database, offline player by name), so they run async; Paper's
+    // sendMessage is thread-safe. RCON only returns what is sent while the command runs, so for an RCON
+    // sender the query runs here instead, or the reply would be lost.
+    private void query(CommandSender sender, Runnable task) {
+        if (sender instanceof RemoteConsoleCommandSender) {
+            task.run();
+        } else {
+            Bukkit.getScheduler().runTaskAsynchronously(plugin, task);
+        }
+    }
+
+    // null after telling the sender: the limit is not a whole number from 1 to MAX_LIMIT
+    private Integer limit(CommandSender sender, String[] args, int index) {
+        if (args.length <= index) {
+            return 10;
+        }
+        int limit;
+        try {
+            limit = Integer.parseInt(args[index]);
+        } catch (NumberFormatException ignored) {
+            messages.send(sender, "limit-not-number");
+            return null;
+        }
+        if (limit < 1 || limit > MAX_LIMIT) {
+            messages.send(sender, "limit-out-of-range", "max", String.valueOf(MAX_LIMIT));
+            return null;
+        }
+        return limit;
     }
 
     private void flags(CommandSender sender, String[] args) {
@@ -100,29 +131,26 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
             messages.send(sender, "history.usage");
             return;
         }
-        int limit = 10;
-        if (args.length >= 3) {
-            try {
-                limit = Math.max(1, Math.min(50, Integer.parseInt(args[2])));
-            } catch (NumberFormatException ignored) {
-                messages.send(sender, "limit-not-number");
-                return;
-            }
+        Integer limit = limit(sender, args, 2);
+        if (limit == null) {
+            return;
         }
         OfflinePlayer target = Bukkit.getOfflinePlayer(args[1]);
-        List<MoneyEvent> history = service.getHistory(target.getUniqueId(), limit);
+        List<Ledger.Row> history = service.historyRows(target.getUniqueId(), limit);
         if (history.isEmpty()) {
             messages.send(sender, "history.empty", "player", args[1]);
             return;
         }
         String symbol = plugin.getConfig().getString("currency-symbol", "$");
         messages.send(sender, "history.header", "player", args[1], "count", String.valueOf(history.size()));
-        for (MoneyEvent event : history) {
+        for (Ledger.Row row : history) {
+            MoneyEvent event = row.event();
             String direction = event.incoming() ? messages.get("history.incoming") : messages.get("history.outgoing");
             String party = event.hasCounterparty()
                     ? messages.get("history.counterparty", "name", event.counterpartyName()) : "";
             String item = event.item() == null ? "" : messages.get("history.item", "item", event.item());
-            messages.send(sender, "history.line", "direction", direction, "amount", Text.money(event.amount(), symbol),
+            messages.send(sender, "history.line", "time", TIME.format(Instant.ofEpochSecond(row.time())),
+                    "direction", direction, "amount", Text.money(event.amount(), symbol),
                     "source", event.source(), "action", event.action(), "counterparty", party, "item", item);
         }
     }
@@ -135,17 +163,12 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
         }
         OfflinePlayer a = Bukkit.getOfflinePlayer(args[1]);
         OfflinePlayer b = Bukkit.getOfflinePlayer(args[2]);
-        int limit = 10;
-        if (args.length >= 4) {
-            try {
-                limit = Math.max(1, Math.min(50, Integer.parseInt(args[3])));
-            } catch (NumberFormatException ignored) {
-                messages.send(sender, "limit-not-number");
-                return;
-            }
+        Integer limit = limit(sender, args, 3);
+        if (limit == null) {
+            return;
         }
         Map<UUID, double[]> totals = service.pairTotals(a.getUniqueId(), b.getUniqueId());
-        List<MoneyEvent> rows = service.pairRecent(a.getUniqueId(), b.getUniqueId(), limit);
+        List<Ledger.Row> rows = service.pairRecentRows(a.getUniqueId(), b.getUniqueId(), limit);
         if (totals.isEmpty() && rows.isEmpty()) {
             messages.send(sender, "pair.empty", "first", args[1], "second", args[2]);
             return;
@@ -154,10 +177,12 @@ public final class EconGuardCommand implements CommandExecutor, TabCompleter {
         messages.send(sender, "pair.header", "first", args[1], "second", args[2]);
         sendTotal(sender, args[1], totals.get(a.getUniqueId()), symbol);
         sendTotal(sender, args[2], totals.get(b.getUniqueId()), symbol);
-        for (MoneyEvent event : rows) {
+        for (Ledger.Row row : rows) {
+            MoneyEvent event = row.event();
             String direction = event.incoming() ? messages.get("pair.incoming") : messages.get("pair.outgoing");
             String item = event.item() == null ? "" : messages.get("pair.item", "item", event.item());
-            messages.send(sender, "pair.line", "direction", direction, "player", event.playerName(),
+            messages.send(sender, "pair.line", "time", TIME.format(Instant.ofEpochSecond(row.time())),
+                    "direction", direction, "player", event.playerName(),
                     "action", event.action(), "amount", Text.money(event.amount(), symbol),
                     "source", event.source(), "item", item);
         }
