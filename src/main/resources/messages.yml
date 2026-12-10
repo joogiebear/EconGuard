@@ -32,7 +32,8 @@ history:
   # %direction% is incoming or outgoing below; %counterparty% and %item% are empty when not set.
   line: "&7%direction%%amount% &8| &f%source%/%action%%counterparty%%item%"
   # a row for items that changed hands (a trade), which has no money amount
-  items-line: "&7%direction%&bitems &8| &f%source%%counterparty%%item%"
+  # %value% is items.value and items.unpriced below, or empty when the items were not valued
+  items-line: "&7%direction%&bitems%value% &8| &f%source%%counterparty%%item%"
   # put before each line; blank to hide the time
   time: "&8%time% "
   incoming: "&a+"
@@ -49,12 +50,18 @@ pair:
   # %direction% is incoming or outgoing below; %item% is empty when not set.
   line: "&7%direction%&f%player% &7%action% %amount% &8| &f%source%%item%"
   # a row for items that changed hands; the totals above count money only
-  items-line: "&7%direction%&f%player% &bitems &8| &f%source%%item%"
+  items-line: "&7%direction%&f%player% &bitems%value% &8| &f%source%%item%"
   # put before each line; blank to hide the time
   time: "&8%time% "
   incoming: "&a→ "
   outgoing: "&c← "
   item: " &8[%item%]"
+
+# How an item row tells what the items were worth when they changed hands.
+items:
+  value: " &fworth ~%amount%"
+  # stacks with no price in item-values or the bazaar
+  unpriced: " &8(%count% unpriced)"
 
 stats:
   header: "&eEconGuard stats:"
@@ -70,6 +77,11 @@ alerts:
   # %party% is large-transaction-party below, or empty when there is no other player.
   large-transaction: "&c[EconGuard] &e%player% &7%action% &f%amount% &7via %source%%party%"
   large-transaction-party: " &7(party: &f%counterparty%&7)"
+  # A young account was handed items nobody can price and gave no items back. %paid% is the coins it
+  # paid for them. An alert only, never a flag.
+  unpriced-items: "&c[EconGuard] &e%player% &7got &f%count% &7unpriced item stack(s) from &f%counterparty% &7via %source%, paying &f%paid%&7. Review: &f/econguard history %player%"
+  # Only with detection.item-transfers.count-as-money off: a trade left %player% this far ahead in item value.
+  item-gain: "&c[EconGuard] &e%player% &7came out &f%amount% &7ahead in items from &f%counterparty% &7via %source%"
   # %reason% is one of the reasons below.
   flagged: "&4[EconGuard] FLAGGED &e%player% &7- %reason%. &7Review: &f/econguard history %player%"
 

@@ -72,3 +72,28 @@ detection:
     window-minutes: 60
     threshold: 500000000.0
 
+  # Items that change hands in a trade. Each side's items are valued, and the player who came out ahead
+  # is checked as if they had been paid the difference.
+  item-transfers:
+    # false: item trades are still recorded and shown, but not valued or checked.
+    enabled: true
+    # true: the item value a player gains counts toward the thresholds above, together with money.
+    # false: item value stays out of those checks; alert-value below is the only signal.
+    count-as-money: true
+    # Only with count-as-money false: alert when one trade leaves a player this far ahead in items. 0 = off.
+    alert-value: 0.0
+    # Use RoyalBazaar's current price for items it lists, after the item-values table below.
+    bazaar-prices: true
+    # A young account receiving this many item stacks that have no price, without giving any items back,
+    # raises an alert (never a flag) that says what it paid. 0 = off.
+    unvalued-alert: 3
+
+# What one of an item is worth, for the item-transfers checks. Asked first, before the bazaar.
+# The key is a material name, or a custom item's id from eco (EcoItems and the like) in quotes.
+# A material price is only used for the plain item (RoyalItems' own name and lore still count as plain).
+# Enchanted, renamed or damaged gear, filled containers and custom items need their own id here or a
+# bazaar listing, or they count as unpriced.
+item-values: {}
+#  NETHER_STAR: 250000
+#  ELYTRA: 5000000
+#  "ecoitems:brazen_sword": 12000000

@@ -348,9 +348,17 @@ public final class Ledger {
 
     /** A ledger row with the epoch second it was recorded and what it measures. */
     public record Row(MoneyEvent event, long time, String kind) {
-        /** Items changing hands, where {@code amount} is their estimated value (0 when unknown), not money. */
+        /**
+         * Items changing hands. {@code amount} is not money: it is the item value the checks count for the
+         * receiver (0 for most rows), and the items' worth is in the note, see {@link #worth()}.
+         */
         public boolean items() {
             return ITEMS.equals(kind);
+        }
+
+        /** What the items were worth when the row was written; null for money rows and unvalued history. */
+        public ItemNote worth() {
+            return items() ? ItemNote.parse(event.note()) : null;
         }
     }
 
@@ -654,7 +662,7 @@ public final class Ledger {
             return 0.0;                          // closed while a check was in flight
         }
         flushBeforeRead();
-        String sql = "SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE uuid = ? AND incoming = 1 AND kind = 'money' AND created_at >= ?"
+        String sql = "SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE uuid = ? AND incoming = 1 AND created_at >= ?"
                 + (payer == null ? "" : " AND counterparty = ?");
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {

@@ -36,6 +36,16 @@ public final class ConfigValidator {
             warn("database.max-rows-per-player is negative; pruning is effectively disabled.");
         }
 
+        warnIfNegative("detection.item-transfers.alert-value", config.getDouble("detection.item-transfers.alert-value", 0.0));
+        org.bukkit.configuration.ConfigurationSection values = config.getConfigurationSection("item-values");
+        if (values != null) {
+            for (String key : values.getKeys(false)) {
+                if (!(values.get(key) instanceof Number number) || number.doubleValue() < 0) {
+                    warn("item-values." + key + " is not a number of 0 or more; that item stays unpriced.");
+                }
+            }
+        }
+
         String webhook = config.getString("discord-webhook", "");
         if (webhook != null && !webhook.isBlank() && !webhook.startsWith("http")) {
             warn("discord-webhook does not look like a URL (should start with https://).");

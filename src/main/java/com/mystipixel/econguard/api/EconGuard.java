@@ -79,6 +79,25 @@ public final class EconGuard {
     }
 
     /**
+     * Reflection-friendly trade recorder; a no-op when the service is unavailable. One call for the whole
+     * exchange: the coins each player paid, the stacks each handed over and, optionally, the caller's
+     * wording for them. Look it up with {@code getMethod("recordTrade", UUID.class, String.class,
+     * UUID.class, String.class, String.class, double.class, double.class, List.class, String.class,
+     * List.class, String.class, String.class)}; it is missing on an EconGuard that does not value items.
+     */
+    public static void recordTrade(UUID first, String firstName, UUID second, String secondName, String source,
+                                   double firstPaid, double secondPaid,
+                                   List<ItemStack> firstGave, String firstText,
+                                   List<ItemStack> secondGave, String secondText, String note) {
+        get().ifPresent(api -> api.record(
+                Trade.between(first, firstName, second, secondName, source)
+                        .coins(firstPaid, secondPaid)
+                        .items(firstGave, secondGave)
+                        .describedAs(firstText, secondText)
+                        .note(note)));
+    }
+
+    /**
      * Reflection-friendly pre-trade veto: false means refuse this player's trades (flagged and
      * {@code enforcement.block-flagged-trades} on). True when the service is unavailable. O(1), safe on every trade.
      */
