@@ -131,6 +131,24 @@ public final class EconGuard {
     }
 
     /**
+     * Reflection-friendly {@link EconGuardAPI#isYoung}: whether the account is young by EconGuard's
+     * young-account rule. False when the service is unavailable. Never blocks. Look it up with
+     * {@code getMethod("isYoung", UUID.class)}; missing on an EconGuard that predates it.
+     */
+    public static boolean isYoung(UUID player) {
+        return get().map(api -> api.isYoung(player)).orElse(false);
+    }
+
+    /**
+     * Reflection-friendly {@link EconGuardAPI#isFlagged}: whether the player carries an anti-abuse flag.
+     * False when the service is unavailable. O(1), safe on the main thread. Look it up with
+     * {@code getMethod("isFlagged", UUID.class)}.
+     */
+    public static boolean isFlagged(UUID player) {
+        return player != null && get().map(api -> api.isFlagged(player)).orElse(false);
+    }
+
+    /**
      * Reflection-friendly pre-trade veto: false means refuse this player's trades (flagged and
      * {@code enforcement.block-flagged-trades} on). True when the service is unavailable. O(1), safe on every trade.
      */

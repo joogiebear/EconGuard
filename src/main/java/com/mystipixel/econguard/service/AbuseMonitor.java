@@ -284,6 +284,27 @@ public final class AbuseMonitor {
         pruneStale(pairWindows, now, pairSeconds);
     }
 
+    /**
+     * Whether the account counts as young under {@code young-account.max-age-days} and
+     * {@code max-playtime-hours}, the rule the checks use. Never reads the disk: an online player is read
+     * directly and an offline one from the ages cached at quit or by an earlier load. An offline player
+     * whose age is not cached is not known to be young, so this answers false (the checks don't guess
+     * either); called on the main thread, it also starts loading that age off-thread for the next call.
+     */
+    public boolean isYoung(UUID uuid) {
+        if (uuid == null) {
+            return false;
+        }
+        AccountAge age = knownAge(uuid);
+        if (age == null) {
+            if (Bukkit.isPrimaryThread()) {
+                whenAgeLoaded(uuid, () -> { });
+            }
+            return false;
+        }
+        return isYoung(age);
+    }
+
     /** Remembers a leaving player's age so later payments to them while offline need no disk read. */
     public void rememberAge(Player player) {
         offlineAges.put(player.getUniqueId(), ageOf(player));
