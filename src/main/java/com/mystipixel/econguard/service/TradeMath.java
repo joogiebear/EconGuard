@@ -26,12 +26,34 @@ final class TradeMath {
     }
 
     /**
-     * How much a buyer gained by paying less than the items were worth. Unpriced items add nothing, so
-     * this is never more than the priced part shows.
+     * How much a buyer gained by paying less than the items were worth. Prices move and a good deal is not
+     * a gift, so nothing counts until the price is under {@code gap} of the worth (0.5: less than half).
+     * Unpriced items add nothing, so this is never more than the priced part shows.
      */
-    static double bargain(double paid, ItemWorth got) {
-        double gain = got.value() - paid;
-        return gain > 0 && Double.isFinite(gain) ? gain : 0;
+    static double bargain(double paid, ItemWorth got, double gap) {
+        double worth = got.value();
+        if (!(worth > 0) || !Double.isFinite(worth) || !(paid < worth * share(gap))) {
+            return 0;
+        }
+        return worth - paid;
+    }
+
+    /**
+     * How much of a sale's price is a gain for the seller: the price less the item's worth, once the worth
+     * is under {@code gap} of the price. A price nearer the worth than that is a fair sale and no gain.
+     * Items nobody can price count for nothing, so the whole price is a gain.
+     */
+    static double saleGain(double paid, ItemWorth sold, double gap) {
+        double worth = sold.value();
+        if (Double.isFinite(worth) && worth >= paid * share(gap)) {
+            return 0;
+        }
+        return coinGain(paid, sold, ItemWorth.NOTHING);
+    }
+
+    // a share outside 0..1 would stop every sale counting or count every coin twice over
+    private static double share(double gap) {
+        return gap > 0 && gap <= 1 ? gap : 0.5;
     }
 
     /**

@@ -662,7 +662,8 @@ public final class Ledger {
             return 0.0;                          // closed while a check was in flight
         }
         flushBeforeRead();
-        String sql = "SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE uuid = ? AND incoming = 1 AND created_at >= ?"
+        // summed here rather than in SQL: a sale's row holds the full price and its note the part that counts
+        String sql = "SELECT amount, note FROM ledger WHERE uuid = ? AND incoming = 1 AND created_at >= ?"
                 + (payer == null ? "" : " AND counterparty = ?");
         try (Connection connection = dataSource.getConnection();
              PreparedStatement statement = connection.prepareStatement(sql)) {
@@ -672,7 +673,11 @@ public final class Ledger {
                 statement.setString(3, payer.toString());
             }
             try (ResultSet rs = statement.executeQuery()) {
-                return rs.next() ? rs.getDouble(1) : 0.0;
+                double total = 0.0;
+                while (rs.next()) {
+                    total += CountedNote.counted(rs.getDouble(1), rs.getString(2));
+                }
+                return total;
             }
         } catch (SQLException exception) {
             plugin.getLogger().warning("Could not total recent payments to " + receiver + ": " + exception.getMessage());

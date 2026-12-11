@@ -5,6 +5,7 @@ import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.ItemTransfer;
 import com.mystipixel.econguard.api.MoneyEvent;
 import com.mystipixel.econguard.api.Trade;
+import com.mystipixel.econguard.data.CountedNote;
 import com.mystipixel.econguard.data.ItemNote;
 import com.mystipixel.econguard.data.Ledger;
 import org.bukkit.Bukkit;
@@ -114,7 +115,7 @@ public final class EconGuardService implements EconGuardAPI {
             }
             ItemWorth worth = prices.worth(bought.items());
             boolean counting = plugin.getConfig().getBoolean("detection.item-transfers.count-as-money", true);
-            double gain = TradeMath.bargain(paid, worth);
+            double gain = TradeMath.bargain(paid, worth, saleGap());
             MoneyEvent received = writeItems(seller, sellerName, buyer, buyerName, bought.source(), bought.describe(),
                     worth, null, counting ? gain : 0);
             checkGain(received, gain, counting);
@@ -131,7 +132,11 @@ public final class EconGuardService implements EconGuardAPI {
         }
         try {
             if (!Bukkit.isPrimaryThread()) {
-                Bukkit.getScheduler().runTask(plugin, () -> recordSaleIncome(income, sold));
+                try {
+                    Bukkit.getScheduler().runTask(plugin, () -> recordSaleIncome(income, sold));
+                } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+                    ledger.record(income); // shutting down: keep the row, only the checks are skipped
+                }
                 return;
             }
             if (!weighingSales() || !income.incoming()) {
@@ -139,7 +144,7 @@ public final class EconGuardService implements EconGuardAPI {
                 return;
             }
             ItemWorth worth = prices.worth(ItemTransfer.of(null, null, null, null, null, sold).items());
-            recordCoins(income, TradeMath.coinGain(income.amount(), worth, ItemWorth.NOTHING));
+            recordCoins(income, TradeMath.saleGain(income.amount(), worth, saleGap()));
         } catch (Throwable throwable) {
             plugin.getLogger().warning("EconGuard could not record a sale by " + income.player() + ": "
                     + throwable.getMessage());
@@ -148,6 +153,10 @@ public final class EconGuardService implements EconGuardAPI {
 
     private boolean weighingSales() {
         return valuing() && plugin.getConfig().getBoolean("detection.item-transfers.sales", true);
+    }
+
+    private double saleGap() {
+        return plugin.getConfig().getDouble("detection.item-transfers.sale-gap", 0.5);
     }
 
     private void recordTrade(Trade trade) {
@@ -203,7 +212,9 @@ public final class EconGuardService implements EconGuardAPI {
     // main thread: writes the row as it is and runs the checks on the amount that counts as a gain
     private void recordCoins(MoneyEvent coins, double gain) {
         try {
-            ledger.record(coins);
+            // the row keeps the coins that moved; the part the checks count rides in its note, so the
+            // totals another server reads from a shared ledger count the same part
+            ledger.record(gain == coins.amount() ? coins : counted(coins, gain));
         } catch (Throwable throwable) {
             plugin.getLogger().warning("EconGuard could not record a money event for "
                     + coins.player() + ": " + throwable.getMessage());
@@ -227,6 +238,13 @@ public final class EconGuardService implements EconGuardAPI {
                         + throwable.getMessage());
             }
         }
+    }
+
+    private static MoneyEvent counted(MoneyEvent coins, double gain) {
+        return MoneyEvent.builder(coins.player(), coins.playerName()).source(coins.source()).action(coins.action())
+                .amount(coins.amount()).incoming(coins.incoming())
+                .counterparty(coins.counterparty(), coins.counterpartyName()).item(coins.item())
+                .balanceAfter(coins.balanceAfter()).note(CountedNote.encode(gain, coins.note())).build();
     }
 
     private boolean valuing() {
