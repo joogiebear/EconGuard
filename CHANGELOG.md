@@ -1,3 +1,8 @@
+## 2026.50.5 - 2026-12-11
+
+### Features
+- expose young-account and flag status in the API (`4f1d0bc`)
+
 ## 2026.50.4 - 2026-12-10
 
 ### Features
