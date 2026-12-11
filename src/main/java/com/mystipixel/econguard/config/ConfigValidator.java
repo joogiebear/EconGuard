@@ -37,6 +37,10 @@ public final class ConfigValidator {
         }
 
         warnIfNegative("detection.item-transfers.alert-value", config.getDouble("detection.item-transfers.alert-value", 0.0));
+        double gap = config.getDouble("detection.item-transfers.sale-gap", 0.5);
+        if (!(gap > 0 && gap <= 1)) {
+            warn("detection.item-transfers.sale-gap must be above 0 and at most 1; 0.5 is used instead.");
+        }
         org.bukkit.configuration.ConfigurationSection values = config.getConfigurationSection("item-values");
         if (values != null) {
             for (String key : values.getKeys(false)) {

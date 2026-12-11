@@ -87,6 +87,31 @@ class SharedLedgerTest {
     }
 
     @Test
+    void aSaleAddsOnlyThePartOfItsPriceThatCounts() {
+        Ledger a = sqlite("a");
+        Ledger b = sqlite("b");
+        long since = Instant.now().getEpochSecond() - 60;
+        a.record(payment(300, payer));
+        a.record(MoneyEvent.builder(alt, "alt").source("auction").action("sale").amount(1_000_000).incoming(true)
+                .counterparty(payer, "payer").note(CountedNote.encode(0, null)).build());
+        a.record(MoneyEvent.builder(alt, "alt").source("auction").action("sale").amount(5_000).incoming(true)
+                .counterparty(payer, "payer").note(CountedNote.encode(4_000, "listing 7")).build());
+        a.flush();
+        assertEquals(4_300.0, b.receivedSince(alt, payer, since), 0.001);
+        assertEquals(1_000_000.0, b.recent(alt, 10).stream().mapToDouble(MoneyEvent::amount).max().orElse(0), 0.001,
+                "the row still shows the coins that moved");
+    }
+
+    @Test
+    void aNoteThatIsNotOursCountsTheWholeAmount() {
+        assertEquals(500.0, CountedNote.counted(500, null));
+        assertEquals(500.0, CountedNote.counted(500, "listing 7"));
+        assertEquals(500.0, CountedNote.counted(500, "counted=abc"));
+        assertEquals(500.0, CountedNote.counted(500, "counted=900.00"), "never more than the row");
+        assertEquals(120.0, CountedNote.counted(500, "counted=120.00;listing 7"));
+    }
+
+    @Test
     void pruningKeepsTheNewestRowsPerPlayerOnEveryPass() {
         Ledger a = sqlite("a");
         UUID other = UUID.randomUUID();

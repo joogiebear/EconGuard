@@ -82,6 +82,15 @@ detection:
     count-as-money: true
     # Only with count-as-money false: alert when one trade leaves a player this far ahead in items. 0 = off.
     alert-value: 0.0
+    # Weigh sales too (RoyalAuctions): a buyer who paid far less than an item is worth is checked for the
+    # difference, and a seller is checked for what they were paid above its worth instead of the full price.
+    # false: sales are checked on the money alone, as before.
+    sales: true
+    # How far apart price and worth must be before a sale counts. 0.5: the price is under half the worth
+    # (the buyer gained) or the worth is under half the price (the seller gained). Anything closer is an
+    # ordinary good deal and counts for nothing. Lower is stricter about what counts; 1.0 counts every coin
+    # of difference. An item with no price is worth nothing to the seller's check and is skipped for the buyer's.
+    sale-gap: 0.5
     # Use RoyalBazaar's current price for items it lists, after the item-values table below.
     bazaar-prices: true
     # A young account receiving this many item stacks that have no price, without giving any items back,

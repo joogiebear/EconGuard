@@ -5,6 +5,7 @@ import com.mystipixel.econguard.api.Flag;
 import com.mystipixel.econguard.api.ItemTransfer;
 import com.mystipixel.econguard.api.MoneyEvent;
 import com.mystipixel.econguard.api.Trade;
+import com.mystipixel.econguard.data.CountedNote;
 import com.mystipixel.econguard.data.ItemNote;
 import com.mystipixel.econguard.data.Ledger;
 import org.bukkit.Bukkit;
@@ -92,6 +93,72 @@ public final class EconGuardService implements EconGuardAPI {
         }
     }
 
+    @Override
+    public void recordPurchase(UUID buyer, String buyerName, UUID seller, String sellerName, String source,
+                               double paid, List<org.bukkit.inventory.ItemStack> items, String text) {
+        if (buyer == null || seller == null || buyer.equals(seller) || !(paid >= 0) || Double.isInfinite(paid)) {
+            return;
+        }
+        try {
+            if (!Bukkit.isPrimaryThread()) {
+                Bukkit.getScheduler().runTask(plugin, () -> recordPurchase(buyer, buyerName, seller, sellerName,
+                        source, paid, items, text));
+                return;
+            }
+            // without a value the payment row already names the item, so there is nothing to add
+            if (!weighingSales()) {
+                return;
+            }
+            ItemTransfer bought = ItemTransfer.of(seller, sellerName, buyer, buyerName, source, items).description(text);
+            if (!bought.valid()) {
+                return;
+            }
+            ItemWorth worth = prices.worth(bought.items());
+            boolean counting = plugin.getConfig().getBoolean("detection.item-transfers.count-as-money", true);
+            double gain = TradeMath.bargain(paid, worth, saleGap());
+            MoneyEvent received = writeItems(seller, sellerName, buyer, buyerName, bought.source(), bought.describe(),
+                    worth, null, counting ? gain : 0);
+            checkGain(received, gain, counting);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a purchase by " + buyer + ": "
+                    + throwable.getMessage());
+        }
+    }
+
+    @Override
+    public void recordSaleIncome(MoneyEvent income, List<org.bukkit.inventory.ItemStack> sold) {
+        if (income == null || income.player() == null) {
+            return;
+        }
+        try {
+            if (!Bukkit.isPrimaryThread()) {
+                try {
+                    Bukkit.getScheduler().runTask(plugin, () -> recordSaleIncome(income, sold));
+                } catch (IllegalPluginAccessException | IllegalStateException disabled) {
+                    ledger.record(income); // shutting down: keep the row, only the checks are skipped
+                }
+                return;
+            }
+            if (!weighingSales() || !income.incoming()) {
+                record(income);
+                return;
+            }
+            ItemWorth worth = prices.worth(ItemTransfer.of(null, null, null, null, null, sold).items());
+            recordCoins(income, TradeMath.saleGain(income.amount(), worth, saleGap()), worth.value());
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a sale by " + income.player() + ": "
+                    + throwable.getMessage());
+        }
+    }
+
+    private boolean weighingSales() {
+        return valuing() && plugin.getConfig().getBoolean("detection.item-transfers.sales", true);
+    }
+
+    private double saleGap() {
+        return plugin.getConfig().getDouble("detection.item-transfers.sale-gap", 0.5);
+    }
+
     private void recordTrade(Trade trade) {
         if (!Bukkit.isPrimaryThread()) {
             // prices and account ages are read on the main thread
@@ -144,8 +211,15 @@ public final class EconGuardService implements EconGuardAPI {
 
     // main thread: writes the row as it is and runs the checks on the amount that counts as a gain
     private void recordCoins(MoneyEvent coins, double gain) {
+        recordCoins(coins, gain, coins.amount() - gain);
+    }
+
+    // sold: what the items the coins paid for were worth, for the alert's wording
+    private void recordCoins(MoneyEvent coins, double gain, double sold) {
         try {
-            ledger.record(coins);
+            // the row keeps the coins that moved; the part the checks count rides in its note, so the
+            // totals another server reads from a shared ledger count the same part
+            ledger.record(gain == coins.amount() ? coins : counted(coins, gain));
         } catch (Throwable throwable) {
             plugin.getLogger().warning("EconGuard could not record a money event for "
                     + coins.player() + ": " + throwable.getMessage());
@@ -163,12 +237,19 @@ public final class EconGuardService implements EconGuardAPI {
         double alertAt = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);
         if (gain < coins.amount() && alertAt > 0 && coins.amount() >= alertAt && gain < alertAt) {
             try {
-                monitor.youngSale(coins, coins.amount() - gain);
+                monitor.youngSale(coins, Double.isFinite(sold) && sold >= 0 ? sold : coins.amount() - gain);
             } catch (Throwable throwable) {
                 plugin.getLogger().warning("EconGuard failed to check a sale by " + coins.player() + ": "
                         + throwable.getMessage());
             }
         }
+    }
+
+    private static MoneyEvent counted(MoneyEvent coins, double gain) {
+        return MoneyEvent.builder(coins.player(), coins.playerName()).source(coins.source()).action(coins.action())
+                .amount(coins.amount()).incoming(coins.incoming())
+                .counterparty(coins.counterparty(), coins.counterpartyName()).item(coins.item())
+                .balanceAfter(coins.balanceAfter()).note(CountedNote.encode(gain, coins.note())).build();
     }
 
     private boolean valuing() {
