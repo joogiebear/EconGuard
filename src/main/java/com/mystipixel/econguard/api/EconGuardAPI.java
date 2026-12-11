@@ -68,6 +68,17 @@ public interface EconGuardAPI {
     boolean isFlagged(UUID player);
 
     /**
+     * Whether this player's account is young ({@code young-account.max-age-days} /
+     * {@code max-playtime-hours}), by the same rule the anti-abuse checks use. Never blocks; safe on the
+     * main thread. An offline player whose age has not been read yet answers false and, when called on
+     * the main thread, has it loaded in the background so a later call is exact. Always false on an
+     * EconGuard that predates this method.
+     */
+    default boolean isYoung(UUID player) {
+        return false;
+    }
+
+    /**
      * The pre-trade policy check: false means this player's trades should be refused right now.
      * Returns false only when the player is flagged AND {@code enforcement.block-flagged-trades} is
      * on. With enforcement off (the default) flags stay alert-only and this always permits.

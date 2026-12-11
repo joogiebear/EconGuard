@@ -365,6 +365,11 @@ public final class EconGuardService implements EconGuardAPI {
     }
 
     @Override
+    public boolean isYoung(UUID player) {
+        return monitor.isYoung(player);
+    }
+
+    @Override
     public boolean allowTrade(UUID player) {
         if (!plugin.getConfig().getBoolean("enforcement.block-flagged-trades", false)) {
             return true;

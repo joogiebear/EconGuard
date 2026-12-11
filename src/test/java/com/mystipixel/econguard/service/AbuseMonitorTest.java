@@ -351,6 +351,56 @@ class AbuseMonitorTest {
     }
 
     @Test
+    void isYoungUsesTheSameRuleAsTheChecks() {
+        config.set("young-account.max-age-days", 3);
+        config.set("young-account.max-playtime-hours", 10);
+        Player fresh = account(Player.class, 1, 500);
+        bukkit.when(() -> Bukkit.getPlayer(alt)).thenReturn(fresh);
+        assertTrue(monitor.isYoung(alt), "joined a day ago");
+
+        Player grinder = account(Player.class, 30, 2);
+        bukkit.when(() -> Bukkit.getPlayer(alt)).thenReturn(grinder);
+        assertTrue(monitor.isYoung(alt), "old, but barely played");
+
+        Player veteran = account(Player.class, 30, 500);
+        bukkit.when(() -> Bukkit.getPlayer(alt)).thenReturn(veteran);
+        assertFalse(monitor.isYoung(alt));
+        assertFalse(monitor.isYoung(null));
+    }
+
+    @Test
+    void isYoungNeverReadsTheDiskForAnUncachedOfflinePlayer() {
+        OfflinePlayer offline = account(OfflinePlayer.class, 30, 1);
+        goOffline();
+        bukkit.when(() -> Bukkit.getOfflinePlayer(alt)).thenReturn(offline);
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+        BukkitScheduler deferred = mock(BukkitScheduler.class);
+        when(plugin.getServer().getScheduler()).thenReturn(deferred);
+        java.util.List<Runnable> queued = new java.util.ArrayList<>();
+        when(deferred.runTaskAsynchronously(eq(plugin), any(Runnable.class))).thenAnswer(invocation -> {
+            queued.add(invocation.getArgument(1));
+            return mock(BukkitTask.class);
+        });
+
+        assertFalse(monitor.isYoung(alt), "not known yet");
+        assertFalse(monitor.isYoung(alt));
+        bukkit.verify(() -> Bukkit.getOfflinePlayer(alt), never());
+        assertEquals(1, queued.size(), "one age load off the main thread");
+
+        when(plugin.getServer().getScheduler()).thenReturn(scheduler);
+        queued.forEach(Runnable::run);
+        assertTrue(monitor.isYoung(alt), "cached once the load lands");
+    }
+
+    @Test
+    void isYoungOffTheMainThreadStartsNoLoad() {
+        goOffline();
+        bukkit.when(Bukkit::isPrimaryThread).thenReturn(false);
+        assertFalse(monitor.isYoung(alt));
+        verify(scheduler, never()).runTaskAsynchronously(eq(plugin), any(Runnable.class));
+    }
+
+    @Test
     void quittingRemembersTheAccountAge() {
         Player leaving = account(Player.class, 30, 500);
         monitor.rememberAge(leaving);
