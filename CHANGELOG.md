@@ -1,3 +1,12 @@
+## 2026.50.4 - 2026-12-10
+
+### Features
+- weigh a sale's price against the worth of the item sold (`6d287c9`)
+
+### Fixes
+- the young-sale alert names the item's own worth (`f395744`)
+- count a sale only when price and worth are far apart (`70251a1`)
+
 ## 2026.50.3 - 2026-12-10
 
 ### Features
