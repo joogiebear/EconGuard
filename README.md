@@ -228,6 +228,11 @@ raises a staff alert, because the items may have been the buyer's to begin with.
 with the row, so later price changes don't rewrite history. Switches are under
 `detection.item-transfers`.
 
+**Sales** (auctions, player shops) are weighed the same way when the reporter passes the item along:
+`recordPurchase(...)` when the buyer gets the item, and `recordSaleIncome(...)` for the seller's payout
+in place of a plain money event. A buyer who paid far below the item's worth is checked for the
+difference, which catches an item handed over through a token-price listing. RoyalAuctions does this.
+
 Item transfers sit in the ledger beside the money rows and show in `/eg history` and `/eg pair`. They
 are not money: they stay out of the money totals and out of `getHistory`. A single `ItemTransfer` is
 one direction only, so it is shown with its value but not checked; a `Trade` is. A plugin

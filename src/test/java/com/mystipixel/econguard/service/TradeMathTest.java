@@ -88,4 +88,12 @@ class TradeMathTest {
         assertEquals(0, TradeMath.coinGain(1_000_000, worth(2_000_000), worth(500_000))
                 + TradeMath.itemGain(0, 1_000_000, worth(2_000_000), worth(500_000)));
     }
+
+    @Test
+    void aBuyerGainsWhatTheyPaidBelowTheWorth() {
+        assertEquals(999_000, TradeMath.bargain(1_000, worth(1_000_000)));
+        assertEquals(0, TradeMath.bargain(1_000_000, worth(1_000_000)), "a fair price");
+        assertEquals(0, TradeMath.bargain(2_000_000, worth(1_000_000)), "overpaying is the seller's gain");
+        assertEquals(0, TradeMath.bargain(10, new ItemWorth(0, 1)), "nobody knows what it is worth");
+    }
 }

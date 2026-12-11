@@ -29,6 +29,29 @@ public interface EconGuardAPI {
     default void record(Trade trade) {
     }
 
+    /**
+     * Record what a buyer got for their money in a sale (an auction, a player shop): the items go in the
+     * ledger with their estimated value, and a buyer who paid far less than they are worth is checked as
+     * if they had been paid the difference. The payment itself is reported as a {@link MoneyEvent} as
+     * usual. Call it from the main thread.
+     *
+     * @param paid  what the buyer paid for the items
+     * @param text  the reporter's wording for the items, or null to name them by type
+     */
+    default void recordPurchase(UUID buyer, String buyerName, UUID seller, String sellerName, String source,
+                                double paid, List<org.bukkit.inventory.ItemStack> items, String text) {
+    }
+
+    /**
+     * Record a seller's income from a sale together with the items it paid for. The row is kept as given;
+     * the checks see the amount less what the items were worth, so a fair sale is no gain and a junk item
+     * sold for a fortune is nearly all gain. Items with no price count for nothing. Call it from the main
+     * thread.
+     */
+    default void recordSaleIncome(MoneyEvent income, List<org.bukkit.inventory.ItemStack> sold) {
+        record(income);
+    }
+
     /** Current anti-abuse flags awaiting review. */
     List<Flag> getFlags();
 

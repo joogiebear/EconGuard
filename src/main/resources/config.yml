@@ -82,6 +82,10 @@ detection:
     count-as-money: true
     # Only with count-as-money false: alert when one trade leaves a player this far ahead in items. 0 = off.
     alert-value: 0.0
+    # Weigh sales too (RoyalAuctions): a buyer who paid far less than an item is worth is checked for the
+    # difference, and a seller is checked for what they were paid above its worth instead of the full price.
+    # false: sales are checked on the money alone, as before.
+    sales: true
     # Use RoyalBazaar's current price for items it lists, after the item-values table below.
     bazaar-prices: true
     # A young account receiving this many item stacks that have no price, without giving any items back,

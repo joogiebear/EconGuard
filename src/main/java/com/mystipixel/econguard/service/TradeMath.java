@@ -26,6 +26,15 @@ final class TradeMath {
     }
 
     /**
+     * How much a buyer gained by paying less than the items were worth. Unpriced items add nothing, so
+     * this is never more than the priced part shows.
+     */
+    static double bargain(double paid, ItemWorth got) {
+        double gain = got.value() - paid;
+        return gain > 0 && Double.isFinite(gain) ? gain : 0;
+    }
+
+    /**
      * How much item value a player gained in a trade, for the checks. It is what their items were worth
      * more than the ones they gave, capped by how far ahead they came out overall, so items paid for in
      * coins count for nothing. Coins a player nets are already a money row and are not counted again.

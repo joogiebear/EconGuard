@@ -98,6 +98,39 @@ public final class EconGuard {
     }
 
     /**
+     * Reflection-friendly {@link EconGuardAPI#recordPurchase}: what a buyer got for {@code paid} in a sale.
+     * Look it up with {@code getMethod("recordPurchase", UUID.class, String.class, UUID.class, String.class,
+     * String.class, double.class, List.class, String.class)}; missing on an EconGuard that does not weigh sales.
+     */
+    public static void recordPurchase(UUID buyer, String buyerName, UUID seller, String sellerName, String source,
+                                      double paid, List<ItemStack> items, String text) {
+        get().ifPresent(api -> api.recordPurchase(buyer, buyerName, seller, sellerName, source, paid, items, text));
+    }
+
+    /**
+     * Reflection-friendly {@link EconGuardAPI#recordSaleIncome}: a seller's income and the items it paid
+     * for. Look it up with {@code getMethod("recordSaleIncome", UUID.class, String.class, String.class,
+     * String.class, double.class, UUID.class, String.class, String.class, List.class)}.
+     */
+    public static void recordSaleIncome(UUID seller, String sellerName, String source, String action, double amount,
+                                        UUID buyer, String buyerName, String item, List<ItemStack> sold) {
+        get().ifPresent(api -> {
+            MoneyEvent.Builder builder = MoneyEvent.builder(seller, sellerName)
+                    .source(source == null ? Sources.OTHER : source)
+                    .action(action == null ? "sale" : action)
+                    .amount(amount)
+                    .incoming(true);
+            if (buyer != null) {
+                builder.counterparty(buyer, buyerName);
+            }
+            if (item != null) {
+                builder.item(item);
+            }
+            api.recordSaleIncome(builder.build(), sold);
+        });
+    }
+
+    /**
      * Reflection-friendly pre-trade veto: false means refuse this player's trades (flagged and
      * {@code enforcement.block-flagged-trades} on). True when the service is unavailable. O(1), safe on every trade.
      */

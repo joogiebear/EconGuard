@@ -92,6 +92,64 @@ public final class EconGuardService implements EconGuardAPI {
         }
     }
 
+    @Override
+    public void recordPurchase(UUID buyer, String buyerName, UUID seller, String sellerName, String source,
+                               double paid, List<org.bukkit.inventory.ItemStack> items, String text) {
+        if (buyer == null || seller == null || buyer.equals(seller) || !(paid >= 0) || Double.isInfinite(paid)) {
+            return;
+        }
+        try {
+            if (!Bukkit.isPrimaryThread()) {
+                Bukkit.getScheduler().runTask(plugin, () -> recordPurchase(buyer, buyerName, seller, sellerName,
+                        source, paid, items, text));
+                return;
+            }
+            // without a value the payment row already names the item, so there is nothing to add
+            if (!weighingSales()) {
+                return;
+            }
+            ItemTransfer bought = ItemTransfer.of(seller, sellerName, buyer, buyerName, source, items).description(text);
+            if (!bought.valid()) {
+                return;
+            }
+            ItemWorth worth = prices.worth(bought.items());
+            boolean counting = plugin.getConfig().getBoolean("detection.item-transfers.count-as-money", true);
+            double gain = TradeMath.bargain(paid, worth);
+            MoneyEvent received = writeItems(seller, sellerName, buyer, buyerName, bought.source(), bought.describe(),
+                    worth, null, counting ? gain : 0);
+            checkGain(received, gain, counting);
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a purchase by " + buyer + ": "
+                    + throwable.getMessage());
+        }
+    }
+
+    @Override
+    public void recordSaleIncome(MoneyEvent income, List<org.bukkit.inventory.ItemStack> sold) {
+        if (income == null || income.player() == null) {
+            return;
+        }
+        try {
+            if (!Bukkit.isPrimaryThread()) {
+                Bukkit.getScheduler().runTask(plugin, () -> recordSaleIncome(income, sold));
+                return;
+            }
+            if (!weighingSales() || !income.incoming()) {
+                record(income);
+                return;
+            }
+            ItemWorth worth = prices.worth(ItemTransfer.of(null, null, null, null, null, sold).items());
+            recordCoins(income, TradeMath.coinGain(income.amount(), worth, ItemWorth.NOTHING));
+        } catch (Throwable throwable) {
+            plugin.getLogger().warning("EconGuard could not record a sale by " + income.player() + ": "
+                    + throwable.getMessage());
+        }
+    }
+
+    private boolean weighingSales() {
+        return valuing() && plugin.getConfig().getBoolean("detection.item-transfers.sales", true);
+    }
+
     private void recordTrade(Trade trade) {
         if (!Bukkit.isPrimaryThread()) {
             // prices and account ages are read on the main thread
