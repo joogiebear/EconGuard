@@ -144,7 +144,7 @@ public final class EconGuardService implements EconGuardAPI {
                 return;
             }
             ItemWorth worth = prices.worth(ItemTransfer.of(null, null, null, null, null, sold).items());
-            recordCoins(income, TradeMath.saleGain(income.amount(), worth, saleGap()));
+            recordCoins(income, TradeMath.saleGain(income.amount(), worth, saleGap()), worth.value());
         } catch (Throwable throwable) {
             plugin.getLogger().warning("EconGuard could not record a sale by " + income.player() + ": "
                     + throwable.getMessage());
@@ -211,6 +211,11 @@ public final class EconGuardService implements EconGuardAPI {
 
     // main thread: writes the row as it is and runs the checks on the amount that counts as a gain
     private void recordCoins(MoneyEvent coins, double gain) {
+        recordCoins(coins, gain, coins.amount() - gain);
+    }
+
+    // sold: what the items the coins paid for were worth, for the alert's wording
+    private void recordCoins(MoneyEvent coins, double gain, double sold) {
         try {
             // the row keeps the coins that moved; the part the checks count rides in its note, so the
             // totals another server reads from a shared ledger count the same part
@@ -232,7 +237,7 @@ public final class EconGuardService implements EconGuardAPI {
         double alertAt = plugin.getConfig().getDouble("detection.young-incoming-transfer", 50_000_000.0);
         if (gain < coins.amount() && alertAt > 0 && coins.amount() >= alertAt && gain < alertAt) {
             try {
-                monitor.youngSale(coins, coins.amount() - gain);
+                monitor.youngSale(coins, Double.isFinite(sold) && sold >= 0 ? sold : coins.amount() - gain);
             } catch (Throwable throwable) {
                 plugin.getLogger().warning("EconGuard failed to check a sale by " + coins.player() + ": "
                         + throwable.getMessage());
